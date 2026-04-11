@@ -1,0 +1,11 @@
+[project]
+name = "tidaltui"
+version = "0.1.0"
+description = "Tidal Terminal APP for a lightweight experience!"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "miniaudio>=1.61",
+    "textual>=8.2.3",
+    "tidalapi>=0.8.11",
+]
