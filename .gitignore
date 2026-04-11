@@ -10,3 +10,4 @@ wheels/
 .venv
 concat.ps1
 full_project_context.md
+app_data/
