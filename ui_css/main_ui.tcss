@@ -102,7 +102,7 @@ DataTable > .datatable--horizontal-lines {
     height: 3;
     border: solid #434c5e;
     background: #2e3440;
-    padding: -2 1;
+    padding: 0 1;
     align-vertical: middle;
     dock: bottom;
 }
@@ -116,4 +116,49 @@ DataTable > .datatable--horizontal-lines {
     width: auto;
     text-align: right;
     color: #a3be8c;
+}
+
+HelpScreen {
+    align: center middle;
+    background: #2e3440 80%;
+}
+
+#help-dialog {
+    width: 60;
+    height: auto;
+    background: #2e3440;
+    border: solid #434c5e;
+    border-title-color: #81a1c1;
+    padding: 1 2;
+}
+
+.help-section-title {
+    color: #88c0d0;
+    text-style: bold;
+    margin-top: 1;
+    width: 100%;
+    text-align: center;
+}
+
+.help-row {
+    height: auto;
+    margin: 0;
+}
+
+.help-key {
+    width: 16;
+    color: #ebcb8b;
+    text-style: bold;
+}
+
+.help-desc {
+    width: 1fr;
+    color: #d8dee9;
+}
+
+#help-close-hint {
+    margin-top: 1;
+    color: #4c566a;
+    text-align: center;
+    width: 100%;
 }

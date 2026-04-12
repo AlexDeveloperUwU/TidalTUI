@@ -2,11 +2,12 @@ import logging
 import unicodedata
 from typing import Any, ClassVar, Protocol, cast, override
 
-from textual import on, work
+from textual import events, on, work
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Container, Horizontal, Vertical
 from textual.markup import escape
+from textual.screen import ModalScreen
 from textual.widgets import DataTable, Label, OptionList
 from textual.widgets.option_list import Option
 
@@ -42,12 +43,55 @@ def format_duration(seconds: int) -> str:
     return f"{minutes}:{secs:02d}"
 
 
+class HelpScreen(ModalScreen):
+    @override
+    def compose(self) -> ComposeResult:
+        with Vertical(id="help-dialog"):
+            yield Label("COMMAND CENTER", classes="help-section-title")
+
+            yield Label("Navigation", classes="help-section-title")
+            with Horizontal(classes="help-row"):
+                yield Label("?", classes="help-key")
+                yield Label("Show this help view", classes="help-desc")
+            with Horizontal(classes="help-row"):
+                yield Label("L", classes="help-key")
+                yield Label("Focus library sidebar", classes="help-desc")
+            with Horizontal(classes="help-row"):
+                yield Label("T", classes="help-key")
+                yield Label("Focus tracks table", classes="help-desc")
+            with Horizontal(classes="help-row"):
+                yield Label("CTRL + L", classes="help-key")
+                yield Label("Toggle sidebar visibility", classes="help-desc")
+
+            yield Label("Actions", classes="help-section-title")
+            with Horizontal(classes="help-row"):
+                yield Label("ENTER", classes="help-key")
+                yield Label("Select playlist / Play track", classes="help-desc")
+            with Horizontal(classes="help-row"):
+                yield Label("S", classes="help-key")
+                yield Label("Toggle sort (Newest/Oldest)", classes="help-desc")
+            with Horizontal(classes="help-row"):
+                yield Label("Q", classes="help-key")
+                yield Label("Quit application", classes="help-desc")
+
+            yield Label("Press any key to close", id="help-close-hint")
+
+    def on_mount(self) -> None:
+        self.query_one("#help-dialog").border_title = "❓ Help & Controls"
+
+    def on_key(self, event: events.Key) -> None:
+        event.stop()
+        event.prevent_default()
+        self.dismiss()
+
+
 class MainContainer(Container):
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("ctrl+t", "toggle_sidebar", "Sidebar Toggle"),
+        Binding("ctrl+l", "toggle_sidebar", "Sidebar Toggle"),
         Binding("l", "focus_sidebar", "Focus Library"),
         Binding("t", "focus_table", "Focus Table"),
         Binding("s", "toggle_sort", "Sort"),
+        Binding("?", "show_help", "Help"),
     ]
 
     data_provider: TidalDataProvider
@@ -73,8 +117,7 @@ class MainContainer(Container):
 
             with Horizontal(id="footer-box"):
                 yield Label(
-                    "[#88c0d0]\\[ctrl+t][/] Sidebar   [#88c0d0]\\[l][/] Library   "
-                    "[#88c0d0]\\[t][/] Table   [#88c0d0]\\[s][/] Sort   [#88c0d0]\\[q][/] Quit",
+                    "[#88c0d0]\\[?][/] Help   [#88c0d0]\\[q][/] Quit",
                     id="shortcuts-text",
                 )
                 yield Label("", id="status-text")
@@ -166,6 +209,9 @@ class MainContainer(Container):
     def action_focus_table(self) -> None:
         self.query_one("#main-table").focus()
 
+    def action_show_help(self) -> None:
+        self.app.push_screen(HelpScreen())
+
     def action_toggle_sort(self) -> None:
         self.newest_first = not self.newest_first
         label = "Newest first" if self.newest_first else "Oldest first"
@@ -207,6 +253,8 @@ class MainContainer(Container):
                 f"[#b48ead]🎵 Tidal TUI[/] > [#81a1c1]{clean_breadcrumb}[/]"
             )
             self.load_playlist_tracks(self.current_playlist_id)
+
+        self.query_one("#main-table").focus()
 
     @on(DataTable.RowSelected, "#main-table")
     def handle_row_selection(self, event: DataTable.RowSelected) -> None:
@@ -260,4 +308,3 @@ class MainContainer(Container):
                 format_duration(track.duration),
                 key=str(track.id),
             )
-        table.focus()

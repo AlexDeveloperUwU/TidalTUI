@@ -1,4 +1,5 @@
 import logging
+import os
 from pathlib import Path
 from typing import ClassVar, override
 
@@ -10,7 +11,7 @@ from textual.timer import Timer
 from textual.widgets import Label
 
 from terminal_ui.login import LoginContainer
-from terminal_ui.mainui import MainContainer
+from terminal_ui.mainui import HelpScreen, MainContainer
 from tidal_api.music import TidalDataProvider
 from tidal_api.session import TidalSessionManager
 
@@ -42,9 +43,11 @@ class TidalTuiApp(App[None]):
     session_manager: TidalSessionManager
     data_provider: TidalDataProvider
     _notify_timer: Timer | None
+    is_first_run: bool
 
     def __init__(self) -> None:
         super().__init__()
+        self.is_first_run = not os.path.exists(SESSION_FILE)
         self.session_manager = TidalSessionManager(SESSION_FILE)
         self.data_provider = TidalDataProvider(self.session_manager)
         self._notify_timer = None
@@ -111,6 +114,9 @@ class TidalTuiApp(App[None]):
     def show_main(self) -> None:
         self._clear_root()
         self.query_one("#root-container").mount(MainContainer(self.data_provider))
+        if self.is_first_run:
+            self.push_screen(HelpScreen())
+            self.is_first_run = False
 
     def handle_session_expired(self) -> None:
         self.show_status("Session expired.", is_error=True)
