@@ -103,12 +103,24 @@ DataTable > .datatable--horizontal-lines {
     border: solid #434c5e;
     background: #2e3440;
     padding: 0 1;
+    layout: horizontal;
     align-vertical: middle;
     dock: bottom;
 }
 
-#shortcuts-text {
+#player-info {
     width: 1fr;
+    color: #d8dee9;
+}
+
+#footer-right {
+    width: auto;
+    layout: horizontal;
+    align-vertical: middle;
+}
+
+#shortcuts-text {
+    width: auto;
     color: #d8dee9;
 }
 
@@ -116,6 +128,7 @@ DataTable > .datatable--horizontal-lines {
     width: auto;
     text-align: right;
     color: #a3be8c;
+    display: none;
 }
 
 HelpScreen {

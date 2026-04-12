@@ -10,6 +10,7 @@ from textual.containers import Container
 from textual.timer import Timer
 from textual.widgets import Label
 
+from audio_api.player import TidalPlayer
 from terminal_ui.login import LoginContainer
 from terminal_ui.mainui import HelpScreen, MainContainer
 from tidal_api.music import TidalDataProvider
@@ -36,12 +37,14 @@ class TidalTuiApp(App[None]):
         "ui_css/main_ui.tcss",
         "ui_css/login_ui.tcss",
     ]
+
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("q", "quit", "Quit"),
+        Binding("ctrl+c", "quit", "Quit", show=False),
     ]
 
     session_manager: TidalSessionManager
     data_provider: TidalDataProvider
+    player: TidalPlayer
     _notify_timer: Timer | None
     is_first_run: bool
 
@@ -50,6 +53,7 @@ class TidalTuiApp(App[None]):
         self.is_first_run = not os.path.exists(SESSION_FILE)
         self.session_manager = TidalSessionManager(SESSION_FILE)
         self.data_provider = TidalDataProvider(self.session_manager)
+        self.player = TidalPlayer(on_track_end=self.handle_track_end)
         self._notify_timer = None
 
     @override
@@ -69,7 +73,11 @@ class TidalTuiApp(App[None]):
         color = "#bf616a" if is_error else "#a3be8c"
         try:
             status_label = self.query_one("#status-text", Label)
+            shortcuts = self.query_one("#shortcuts-text", Label)
+
             status_label.update(f"[{color}]{text}[/]")
+            status_label.display = True
+            shortcuts.display = False
         except Exception:
             pass
 
@@ -78,11 +86,22 @@ class TidalTuiApp(App[None]):
 
         def clear_status() -> None:
             try:
-                self.query_one("#status-text", Label).update("")
+                self.query_one("#status-text", Label).display = False
+                self.query_one("#shortcuts-text", Label).display = True
             except Exception:
                 pass
 
         self._notify_timer = self.set_timer(3.0, clear_status)
+
+    def handle_track_end(self) -> None:
+        self.call_from_thread(self._trigger_next)
+
+    def _trigger_next(self) -> None:
+        try:
+            main_container = self.query_one(MainContainer)
+            main_container.action_next_track()
+        except Exception as e:
+            logger.error(f"Failed to auto-advance to next track: {e}")
 
     @work(thread=True)
     def startup_check(self) -> None:
@@ -129,6 +148,10 @@ class TidalTuiApp(App[None]):
         else:
             self.show_status("Login failed.", is_error=True)
             self.exit(return_code=1)
+
+    def action_quit(self) -> None:
+        self.player.stop()
+        self.exit()
 
 
 def main() -> None:

@@ -1,5 +1,7 @@
+import base64
 import json
 import logging
+import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -53,20 +55,15 @@ class TidalDataProvider:
 
             if "favorite_tracks" in raw:
                 self._favorites = [CachedTrack(**t) for t in raw["favorite_tracks"]]
-                logger.info(f"Disk cache: loaded {len(self._favorites)} favorites.")
 
             if "user_playlists" in raw:
                 self._playlists = [CachedPlaylist(**p) for p in raw["user_playlists"]]
-                logger.info(f"Disk cache: loaded {len(self._playlists)} playlists.")
 
             for key, items in raw.items():
                 if str(key).startswith("playlist_tracks_"):
                     pid = str(key)[len("playlist_tracks_") :]
                     self._playlist_tracks[pid] = [CachedTrack(**t) for t in items]
 
-            logger.info(
-                f"Disk cache: loaded tracks for {len(self._playlist_tracks)} playlists."
-            )
         except Exception as e:
             logger.error(f"Failed to load disk cache: {e}")
 
@@ -94,7 +91,6 @@ class TidalDataProvider:
         return session.user
 
     def _fetch_and_store_favorites(self) -> list[CachedTrack]:
-        logger.info("Fetching favorite tracks from API.")
         user = self._get_logged_in_user()
         raw = list(
             user.favorites.tracks_paginated(
@@ -116,7 +112,6 @@ class TidalDataProvider:
         return result
 
     def _fetch_and_store_playlists(self) -> list[CachedPlaylist]:
-        logger.info("Fetching user playlists from API.")
         user = self._get_logged_in_user()
         raw = user.playlists()
         result: list[CachedPlaylist] = [
@@ -141,7 +136,6 @@ class TidalDataProvider:
         return result
 
     def _fetch_and_store_playlist_tracks(self, playlist_id: str) -> list[CachedTrack]:
-        logger.info(f"Fetching tracks for playlist {playlist_id} from API.")
         session = self.session_manager.get_session()
         playlist = session.playlist(playlist_id)
         raw = list(
@@ -164,24 +158,15 @@ class TidalDataProvider:
         return result
 
     def refresh_core_library(self) -> None:
-        """Fetches only definitions to rapidly unblock the UI."""
-        logger.info("Refreshing core library (favorites + playlists)...")
         try:
             _ = self._fetch_and_store_favorites()
-        except Exception as e:
-            logger.error(f"Core refresh failed (favorites): {e}")
-
-        try:
             _ = self._fetch_and_store_playlists()
         except Exception as e:
-            logger.error(f"Core refresh failed (playlists): {e}")
+            logger.error(f"Core refresh failed: {e}")
 
     def refresh_all_playlist_tracks(self) -> None:
-        """Iterates silently via background loop."""
-        logger.info("Refreshing all playlist tracks...")
         if not self._playlists:
             return
-
         all_playlist_ids = [p.id for p in self._playlists]
         for pid in all_playlist_ids:
             try:
@@ -189,10 +174,7 @@ class TidalDataProvider:
             except Exception as e:
                 logger.error(f"Track refresh failed for playlist {pid}: {e}")
 
-        logger.info("Deep background sync complete.")
-
     def refresh_all_caches(self) -> None:
-        """Maintains signature parity for backward compat."""
         self.refresh_core_library()
         self.refresh_all_playlist_tracks()
 
@@ -221,3 +203,65 @@ class TidalDataProvider:
             )
         tracks = self._playlist_tracks[playlist_id]
         return tracks if newest_first else list(reversed(tracks))
+
+    def get_cached_track(self, track_id: int) -> CachedTrack | None:
+        if self._favorites:
+            for t in self._favorites:
+                if t.id == track_id:
+                    return t
+        for tracks in self._playlist_tracks.values():
+            for t in tracks:
+                if t.id == track_id:
+                    return t
+        return None
+
+    def get_track_stream_url(self, track_id: int) -> str | None:
+        try:
+            session = self.session_manager.get_session()
+            track = session.track(track_id)
+
+            get_url_func = getattr(track, "get_url", None)
+            if callable(get_url_func):
+                url = get_url_func()
+                if url:
+                    return url
+
+            get_stream_func = getattr(track, "get_stream_url", None)
+            if callable(get_stream_func):
+                url = get_stream_func()
+                if url:
+                    return url
+
+            get_playback_info_func = getattr(track, "get_playback_info", None)
+            if callable(get_playback_info_func):
+                info = get_playback_info_func()
+
+                urls = getattr(info, "urls", None)
+                if urls:
+                    return urls[0]
+
+                url = getattr(info, "url", None)
+                if url:
+                    return url
+
+                manifest = getattr(info, "manifest", None)
+                if manifest:
+                    mime = getattr(info, "manifest_mime_type", "")
+                    if "vnd.tidal.bts" in mime:
+                        decoded = base64.b64decode(manifest).decode("utf-8")
+                        manifest_data = json.loads(decoded)
+                        urls = manifest_data.get("urls")
+                        if urls:
+                            return urls[0]
+                    elif "dash+xml" in mime:
+                        root = ET.fromstring(manifest)
+                        for el in root.iter():
+                            if el.tag.endswith("BaseURL") and el.text:
+                                return el.text
+
+            return None
+        except Exception as e:
+            logger.error(
+                f"Failed to extract stream URL for track {track_id}: {e}", exc_info=True
+            )
+            return None
