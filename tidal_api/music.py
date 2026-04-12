@@ -2,7 +2,7 @@ import json
 import logging
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any
 
 from tidalapi.types import ItemOrder, OrderDirection
 
@@ -32,33 +32,38 @@ class CachedPlaylist:
 
 
 class TidalDataProvider:
-    def __init__(self, session_manager: TidalSessionManager):
-        self.session_manager = session_manager
-        self._favorites: Optional[List[CachedTrack]] = None
-        self._playlists: Optional[List[CachedPlaylist]] = None
-        self._playlist_tracks: Dict[str, List[CachedTrack]] = {}
-        self._load_cache_from_disk()
+    session_manager: TidalSessionManager
+    _favorites: list[CachedTrack] | None
+    _playlists: list[CachedPlaylist] | None
+    _playlist_tracks: dict[str, list[CachedTrack]]
 
-    # ------------------------------------------------------------------
-    # Disk persistence
-    # ------------------------------------------------------------------
+    def __init__(self, session_manager: TidalSessionManager) -> None:
+        self.session_manager = session_manager
+        self._favorites = None
+        self._playlists = None
+        self._playlist_tracks = {}
+        self._load_cache_from_disk()
 
     def _load_cache_from_disk(self) -> None:
         try:
             if not CACHE_FILE.exists():
                 return
             with open(CACHE_FILE, "r", encoding="utf-8") as f:
-                raw = json.load(f)
+                raw: dict[str, Any] = json.load(f)
+
             if "favorite_tracks" in raw:
                 self._favorites = [CachedTrack(**t) for t in raw["favorite_tracks"]]
                 logger.info(f"Disk cache: loaded {len(self._favorites)} favorites.")
+
             if "user_playlists" in raw:
                 self._playlists = [CachedPlaylist(**p) for p in raw["user_playlists"]]
                 logger.info(f"Disk cache: loaded {len(self._playlists)} playlists.")
+
             for key, items in raw.items():
-                if key.startswith("playlist_tracks_"):
-                    pid = key[len("playlist_tracks_") :]
+                if str(key).startswith("playlist_tracks_"):
+                    pid = str(key)[len("playlist_tracks_") :]
                     self._playlist_tracks[pid] = [CachedTrack(**t) for t in items]
+
             logger.info(
                 f"Disk cache: loaded tracks for {len(self._playlist_tracks)} playlists."
             )
@@ -67,7 +72,7 @@ class TidalDataProvider:
 
     def _save_cache_to_disk(self) -> None:
         try:
-            raw: dict = {}
+            raw: dict[str, Any] = {}
             if self._favorites is not None:
                 raw["favorite_tracks"] = [asdict(t) for t in self._favorites]
             if self._playlists is not None:
@@ -80,11 +85,7 @@ class TidalDataProvider:
         except Exception as e:
             logger.error(f"Failed to save disk cache: {e}")
 
-    # ------------------------------------------------------------------
-    # Internal fetchers
-    # ------------------------------------------------------------------
-
-    def _get_logged_in_user(self):
+    def _get_logged_in_user(self) -> Any:
         from tidalapi.user import LoggedInUser
 
         session = self.session_manager.get_session()
@@ -92,7 +93,7 @@ class TidalDataProvider:
             raise TypeError("User is not fully authenticated.")
         return session.user
 
-    def _fetch_and_store_favorites(self) -> List[CachedTrack]:
+    def _fetch_and_store_favorites(self) -> list[CachedTrack]:
         logger.info("Fetching favorite tracks from API.")
         user = self._get_logged_in_user()
         raw = list(
@@ -101,12 +102,12 @@ class TidalDataProvider:
                 order_direction=OrderDirection.Descending,
             )
         )
-        result: List[CachedTrack] = [
+        result: list[CachedTrack] = [
             CachedTrack(
-                id=int(t.id) if t.id is not None else 0,
-                name=t.name or "",
-                artist_name=getattr(getattr(t, "artist", None), "name", None) or "",
-                duration=int(t.duration) if t.duration is not None else 0,
+                id=int(getattr(t, "id", 0)),
+                name=str(getattr(t, "name", "")),
+                artist_name=str(getattr(getattr(t, "artist", None), "name", "")),
+                duration=int(getattr(t, "duration", 0)),
             )
             for t in raw
         ]
@@ -114,18 +115,24 @@ class TidalDataProvider:
         self._save_cache_to_disk()
         return result
 
-    def _fetch_and_store_playlists(self) -> List[CachedPlaylist]:
+    def _fetch_and_store_playlists(self) -> list[CachedPlaylist]:
         logger.info("Fetching user playlists from API.")
         user = self._get_logged_in_user()
         raw = user.playlists()
-        result: List[CachedPlaylist] = [
+        result: list[CachedPlaylist] = [
             CachedPlaylist(
-                id=str(p.id) if p.id is not None else "",
-                name=p.name or "",
-                num_tracks=int(p.num_tracks) if p.num_tracks is not None else 0,
-                duration=int(p.duration) if p.duration is not None else 0,
-                created_ts=p.created.timestamp() if p.created else 0.0,
-                updated_ts=p.last_updated.timestamp() if p.last_updated else 0.0,
+                id=str(getattr(p, "id", "")),
+                name=str(getattr(p, "name", "")),
+                num_tracks=int(getattr(p, "num_tracks", 0)),
+                duration=int(getattr(p, "duration", 0)),
+                created_ts=float(
+                    p.created.timestamp() if getattr(p, "created", None) else 0.0
+                ),
+                updated_ts=float(
+                    p.last_updated.timestamp()
+                    if getattr(p, "last_updated", None)
+                    else 0.0
+                ),
             )
             for p in raw
         ]
@@ -133,7 +140,7 @@ class TidalDataProvider:
         self._save_cache_to_disk()
         return result
 
-    def _fetch_and_store_playlist_tracks(self, playlist_id: str) -> List[CachedTrack]:
+    def _fetch_and_store_playlist_tracks(self, playlist_id: str) -> list[CachedTrack]:
         logger.info(f"Fetching tracks for playlist {playlist_id} from API.")
         session = self.session_manager.get_session()
         playlist = session.playlist(playlist_id)
@@ -143,12 +150,12 @@ class TidalDataProvider:
                 order_direction=OrderDirection.Descending,
             )
         )
-        result: List[CachedTrack] = [
+        result: list[CachedTrack] = [
             CachedTrack(
-                id=int(t.id) if t.id is not None else 0,
-                name=t.name or "",
-                artist_name=getattr(getattr(t, "artist", None), "name", None) or "",
-                duration=int(t.duration) if t.duration is not None else 0,
+                id=int(getattr(t, "id", 0)),
+                name=str(getattr(t, "name", "")),
+                artist_name=str(getattr(getattr(t, "artist", None), "name", "")),
+                duration=int(getattr(t, "duration", 0)),
             )
             for t in raw
         ]
@@ -156,61 +163,46 @@ class TidalDataProvider:
         self._save_cache_to_disk()
         return result
 
-    # ------------------------------------------------------------------
-    # Background refresh
-    # ------------------------------------------------------------------
-
-    def refresh_all_caches(self) -> None:
-        """
-        Eagerly refresh everything so the UI is always instant:
-          1. Favorites
-          2. Playlist list
-          3. Tracks for every playlist (including ones not yet opened)
-
-        Each step saves to disk independently, so a partial refresh is
-        still useful if the app is closed mid-way.
-        """
-        logger.info("Background cache refresh started.")
-
-        # Step 1 — favorites
+    def refresh_core_library(self) -> None:
+        """Fetches only definitions to rapidly unblock the UI."""
+        logger.info("Refreshing core library (favorites + playlists)...")
         try:
-            self._fetch_and_store_favorites()
+            _ = self._fetch_and_store_favorites()
         except Exception as e:
-            logger.error(f"Background refresh failed (favorites): {e}")
+            logger.error(f"Core refresh failed (favorites): {e}")
 
-        # Step 2 — playlist list; collect all IDs even if some already cached
         try:
-            playlists = self._fetch_and_store_playlists()
-            all_playlist_ids = [p.id for p in playlists]
+            _ = self._fetch_and_store_playlists()
         except Exception as e:
-            logger.error(f"Background refresh failed (playlists): {e}")
-            # Fall back to whatever IDs we already have cached
-            all_playlist_ids = list(self._playlist_tracks.keys())
+            logger.error(f"Core refresh failed (playlists): {e}")
 
-        # Step 3 — tracks for every playlist (not just previously opened ones)
+    def refresh_all_playlist_tracks(self) -> None:
+        """Iterates silently via background loop."""
+        logger.info("Refreshing all playlist tracks...")
+        if not self._playlists:
+            return
+
+        all_playlist_ids = [p.id for p in self._playlists]
         for pid in all_playlist_ids:
             try:
-                self._fetch_and_store_playlist_tracks(pid)
+                _ = self._fetch_and_store_playlist_tracks(pid)
             except Exception as e:
-                logger.error(f"Background refresh failed for playlist {pid}: {e}")
+                logger.error(f"Track refresh failed for playlist {pid}: {e}")
 
-        logger.info(
-            f"Background cache refresh complete. "
-            f"Playlists: {len(all_playlist_ids)}, "
-            f"Playlist track sets: {len(self._playlist_tracks)}."
-        )
+        logger.info("Deep background sync complete.")
 
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
+    def refresh_all_caches(self) -> None:
+        """Maintains signature parity for backward compat."""
+        self.refresh_core_library()
+        self.refresh_all_playlist_tracks()
 
-    def get_favorite_tracks(self, newest_first: bool = True) -> List[CachedTrack]:
+    def get_favorite_tracks(self, newest_first: bool = True) -> list[CachedTrack]:
         if self._favorites is None:
             self._favorites = self._fetch_and_store_favorites()
         tracks = self._favorites
         return tracks if newest_first else list(reversed(tracks))
 
-    def get_user_playlists(self, newest_first: bool = True) -> List[CachedPlaylist]:
+    def get_user_playlists(self, newest_first: bool = True) -> list[CachedPlaylist]:
         if self._playlists is None:
             self._playlists = self._fetch_and_store_playlists()
         playlists = self._playlists
@@ -222,7 +214,7 @@ class TidalDataProvider:
 
     def get_playlist_tracks(
         self, playlist_id: str, newest_first: bool = True
-    ) -> List[CachedTrack]:
+    ) -> list[CachedTrack]:
         if playlist_id not in self._playlist_tracks:
             self._playlist_tracks[playlist_id] = self._fetch_and_store_playlist_tracks(
                 playlist_id

@@ -1,27 +1,36 @@
 import logging
-from typing import Any, List, Optional
+import unicodedata
+from typing import Any, ClassVar, Protocol, cast, override
 
 from textual import on, work
 from textual.app import ComposeResult
-from textual.binding import Binding
+from textual.binding import Binding, BindingType
 from textual.containers import Container, Horizontal, Vertical
+from textual.markup import escape
 from textual.widgets import DataTable, Label, OptionList
+from textual.widgets.option_list import Option
 
 from tidal_api.music import CachedPlaylist, CachedTrack, TidalDataProvider
 
 logger = logging.getLogger(__name__)
 
-# Column max widths (in characters) before truncating with ellipsis
-_TRACK_TITLE_MAX = 36
-_TRACK_ARTIST_MAX = 24
-_PLAYLIST_NAME_MAX = 36
+_TRACK_TITLE_MAX = 42
+_TRACK_ARTIST_MAX = 28
+
+
+class AppWithStatus(Protocol):
+    def show_status(self, text: str, is_error: bool = False) -> None: ...
+
+
+def normalize_text(text: str) -> str:
+    return unicodedata.normalize("NFKC", text)
 
 
 def trunc(text: str, max_len: int) -> str:
-    """Truncate text to max_len, appending … if needed."""
-    if len(text) <= max_len:
-        return text
-    return text[: max_len - 1] + "…"
+    text = normalize_text(text)
+    if len(text) > max_len:
+        return text[: max_len - 1] + "…"
+    return text
 
 
 def format_duration(seconds: int) -> str:
@@ -34,108 +43,182 @@ def format_duration(seconds: int) -> str:
 
 
 class MainContainer(Container):
-    BINDINGS = [
-        Binding("s", "focus_sidebar", "Sidebar", show=True),
-        Binding("t", "focus_table", "Table", show=True),
-        Binding("b", "go_back", "Back", show=True),
-        Binding("o", "toggle_sort", "Sort ↕", show=True),
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("ctrl+t", "toggle_sidebar", "Sidebar Toggle"),
+        Binding("l", "focus_sidebar", "Focus Library"),
+        Binding("t", "focus_table", "Focus Table"),
+        Binding("s", "toggle_sort", "Sort"),
     ]
 
-    def __init__(self, data_provider: TidalDataProvider, **kwargs: Any):
-        super().__init__(**kwargs)
-        self.data_provider = data_provider
-        self.current_view = "none"
-        self.active_menu_selection = "none"
-        self.current_playlist_id: Optional[str] = None
-        self.newest_first: bool = True
+    data_provider: TidalDataProvider
+    active_menu_selection: str
+    current_playlist_id: str | None
+    newest_first: bool
 
+    def __init__(self, data_provider: TidalDataProvider, id: str | None = None) -> None:
+        super().__init__(id=id)
+        self.data_provider = data_provider
+        self.active_menu_selection = "fav"
+        self.current_playlist_id = None
+        self.newest_first = True
+
+    @override
     def compose(self) -> ComposeResult:
-        with Horizontal():
-            with Vertical(id="sidebar"):
-                yield Label("Library", classes="section-title")
-                yield OptionList("My Favorites", "My Playlists", id="library-menu")
-            with Vertical(id="content-area"):
-                yield DataTable(id="main-table")
+        with Vertical(id="main-ui-wrapper"):
+            with Horizontal(id="center-area"):
+                with Vertical(id="sidebar-wrapper"):
+                    yield OptionList(id="library-menu")
+                with Vertical(id="table-wrapper"):
+                    yield DataTable(id="main-table")
+
+            with Horizontal(id="footer-box"):
+                yield Label(
+                    "[#88c0d0]\\[ctrl+t][/] Sidebar   [#88c0d0]\\[l][/] Library   "
+                    "[#88c0d0]\\[t][/] Table   [#88c0d0]\\[s][/] Sort   [#88c0d0]\\[q][/] Quit",
+                    id="shortcuts-text",
+                )
+                yield Label("", id="status-text")
 
     def on_mount(self) -> None:
+        self.query_one("#sidebar-wrapper").border_title = "📚 Library"
+        table_wrapper = self.query_one("#table-wrapper")
+        table_wrapper.border_title = (
+            "[#b48ead]🎵 Tidal TUI[/] > [#81a1c1]My Favorites[/]"
+        )
+
         table = self.query_one("#main-table", DataTable)
         table.cursor_type = "row"
         table.zebra_stripes = False
+        table.show_horizontal_lines = True
+
         self.query_one("#library-menu").focus()
-        # Warm all caches silently in the background
-        self.refresh_cache_background()
+
+        if self.data_provider._playlists is not None:
+            self.populate_sidebar(
+                self.data_provider.get_user_playlists(self.newest_first)
+            )
+            if (
+                self.active_menu_selection == "fav"
+                and self.data_provider._favorites is not None
+            ):
+                self.populate_tracks_table(
+                    self.data_provider.get_favorite_tracks(self.newest_first)
+                )
+
+        self.refresh_cache_and_sidebar()
+        cast(AppWithStatus, cast(Any, self.app)).show_status("Syncing library...")
 
     @work(thread=True)
-    def refresh_cache_background(self) -> None:
+    def refresh_cache_and_sidebar(self) -> None:
         try:
-            self.data_provider.refresh_all_caches()
+            self.data_provider.refresh_core_library()
+            playlists = self.data_provider.get_user_playlists(
+                newest_first=self.newest_first
+            )
+            self.app.call_from_thread(self.populate_sidebar, playlists)
+
+            if self.active_menu_selection == "fav":
+                self.load_favorites()
+            elif self.active_menu_selection == "playlist" and self.current_playlist_id:
+                self.load_playlist_tracks(self.current_playlist_id)
+
+            self.data_provider.refresh_all_playlist_tracks()
         except Exception as e:
             logger.warning(f"Background cache refresh failed: {e}")
 
-    # ------------------------------------------------------------------
-    # Actions
-    # ------------------------------------------------------------------
+    def populate_sidebar(self, playlists: list[CachedPlaylist]) -> None:
+        menu = self.query_one("#library-menu", OptionList)
+        menu.clear_options()
+        menu.add_option(Option(" ├─ My Favorites", id="fav"))
+
+        max_len = len(" ├─ My Favorites")
+        for i, pl in enumerate(playlists):
+            clean_name = trunc(pl.name, 60)
+            prefix = " └─ " if i == len(playlists) - 1 else " ├─ "
+            full_str = f"{prefix}{clean_name}"
+            max_len = max(max_len, len(full_str))
+            menu.add_option(Option(escape(full_str), id=f"pl_{pl.id}"))
+
+        sidebar = self.query_one("#sidebar-wrapper")
+        sidebar.styles.width = max_len + 4
+        cast(AppWithStatus, cast(Any, self.app)).show_status("Ready.")
+
+    def action_toggle_sidebar(self) -> None:
+        sidebar = self.query_one("#sidebar-wrapper")
+        sidebar.display = not sidebar.display
+        if not sidebar.display:
+            self.query_one("#main-table").focus()
 
     def action_focus_sidebar(self) -> None:
-        self.query_one("#library-menu").focus()
+        menu = self.query_one("#library-menu", OptionList)
+        menu.focus()
+        target_id = (
+            "fav"
+            if self.active_menu_selection == "fav"
+            else f"pl_{self.current_playlist_id}"
+        )
+        try:
+            idx = menu.get_option_index(target_id)
+            menu.highlighted = idx
+        except Exception:
+            pass
 
     def action_focus_table(self) -> None:
         self.query_one("#main-table").focus()
 
-    def action_go_back(self) -> None:
-        if (
-            self.current_view == "tracks"
-            and self.active_menu_selection == "My Playlists"
-        ):
-            self.load_playlists()
-            self.action_focus_table()
-        else:
-            self.action_focus_sidebar()
-
     def action_toggle_sort(self) -> None:
         self.newest_first = not self.newest_first
         label = "Newest first" if self.newest_first else "Oldest first"
-        self.app.notify(f"Sort: {label}")
+        cast(AppWithStatus, cast(Any, self.app)).show_status(f"Sort: {label}")
 
-        if self.current_view == "tracks":
-            if self.active_menu_selection == "My Favorites":
-                self.load_favorites()
-            elif (
-                self.active_menu_selection == "My Playlists"
-                and self.current_playlist_id
-            ):
-                self.load_playlist_tracks(self.current_playlist_id)
-        elif self.current_view == "playlists":
-            self.load_playlists()
-
-    # ------------------------------------------------------------------
-    # Event handlers
-    # ------------------------------------------------------------------
+        if self.active_menu_selection == "fav":
+            self.load_favorites()
+        elif self.active_menu_selection == "playlist" and self.current_playlist_id:
+            self.load_playlist_tracks(self.current_playlist_id)
 
     @on(OptionList.OptionSelected, "#library-menu")
     def handle_menu_selection(self, event: OptionList.OptionSelected) -> None:
-        selection = str(event.option.prompt)
-        self.active_menu_selection = selection
-        if selection == "My Favorites":
+        if not event.option.id:
+            return
+
+        option_id = str(event.option.id)
+        if option_id == "fav":
+            self.active_menu_selection = "fav"
+            self.current_playlist_id = None
+            self.query_one(
+                "#table-wrapper"
+            ).border_title = "[#b48ead]🎵 Tidal TUI[/] > [#81a1c1]My Favorites[/]"
             self.load_favorites()
-        elif selection == "My Playlists":
-            self.load_playlists()
+        elif option_id.startswith("pl_"):
+            self.active_menu_selection = "playlist"
+            self.current_playlist_id = option_id[3:]
+
+            pl_name = "Playlist"
+            if self.data_provider._playlists:
+                for pl in self.data_provider._playlists:
+                    if pl.id == self.current_playlist_id:
+                        pl_name = pl.name
+                        break
+
+            clean_breadcrumb = escape(normalize_text(pl_name))
+            self.query_one(
+                "#table-wrapper"
+            ).border_title = (
+                f"[#b48ead]🎵 Tidal TUI[/] > [#81a1c1]{clean_breadcrumb}[/]"
+            )
+            self.load_playlist_tracks(self.current_playlist_id)
 
     @on(DataTable.RowSelected, "#main-table")
     def handle_row_selection(self, event: DataTable.RowSelected) -> None:
         row_key = str(event.row_key.value)
-        if self.current_view == "playlists":
-            self.current_playlist_id = row_key
-            self.load_playlist_tracks(row_key)
-        elif self.current_view == "tracks":
-            logger.info(f"Track selected for playback: {row_key}")
-
-    # ------------------------------------------------------------------
-    # Data loaders (background threads)
-    # ------------------------------------------------------------------
+        logger.info(f"Track selected for playback: {row_key}")
+        cast(AppWithStatus, cast(Any, self.app)).show_status(
+            f"Playing track ID: {row_key}"
+        )
 
     @work(thread=True)
     def load_favorites(self) -> None:
+        self.app.call_from_thread(self._set_table_loading, True)
         try:
             tracks = self.data_provider.get_favorite_tracks(
                 newest_first=self.newest_first
@@ -143,20 +226,12 @@ class MainContainer(Container):
             self.app.call_from_thread(self.populate_tracks_table, tracks)
         except Exception as e:
             logger.error(f"Error loading favorites: {e}")
-
-    @work(thread=True)
-    def load_playlists(self) -> None:
-        try:
-            playlists = self.data_provider.get_user_playlists(
-                newest_first=self.newest_first
-            )
-            self.app.call_from_thread(self.populate_playlists_table, playlists)
-        except Exception as e:
-            logger.error(f"Error loading playlists: {e}")
+        finally:
+            self.app.call_from_thread(self._set_table_loading, False)
 
     @work(thread=True)
     def load_playlist_tracks(self, playlist_id: str) -> None:
-        self.current_playlist_id = playlist_id
+        self.app.call_from_thread(self._set_table_loading, True)
         try:
             tracks = self.data_provider.get_playlist_tracks(
                 playlist_id, newest_first=self.newest_first
@@ -164,35 +239,25 @@ class MainContainer(Container):
             self.app.call_from_thread(self.populate_tracks_table, tracks)
         except Exception as e:
             logger.error(f"Error loading playlist tracks: {e}")
+        finally:
+            self.app.call_from_thread(self._set_table_loading, False)
 
-    # ------------------------------------------------------------------
-    # Table population
-    # ------------------------------------------------------------------
+    def _set_table_loading(self, loading: bool) -> None:
+        try:
+            table = self.query_one("#main-table", DataTable)
+            table.loading = loading
+        except Exception:
+            pass
 
-    def populate_tracks_table(self, tracks: List[CachedTrack]) -> None:
-        self.current_view = "tracks"
+    def populate_tracks_table(self, tracks: list[CachedTrack]) -> None:
         table = self.query_one("#main-table", DataTable)
         table.clear(columns=True)
         table.add_columns("Title", "Artist", "Duration")
         for track in tracks:
             table.add_row(
-                trunc(track.name, _TRACK_TITLE_MAX),
-                trunc(track.artist_name, _TRACK_ARTIST_MAX),
+                escape(trunc(track.name, _TRACK_TITLE_MAX)),
+                escape(trunc(track.artist_name, _TRACK_ARTIST_MAX)),
                 format_duration(track.duration),
                 key=str(track.id),
-            )
-        table.focus()
-
-    def populate_playlists_table(self, playlists: List[CachedPlaylist]) -> None:
-        self.current_view = "playlists"
-        table = self.query_one("#main-table", DataTable)
-        table.clear(columns=True)
-        table.add_columns("Name", "Tracks", "Duration")
-        for pl in playlists:
-            table.add_row(
-                trunc(pl.name, _PLAYLIST_NAME_MAX),
-                str(pl.num_tracks),
-                format_duration(pl.duration),
-                key=str(pl.id),
             )
         table.focus()

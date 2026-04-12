@@ -9,3 +9,8 @@ dependencies = [
     "textual>=8.2.3",
     "tidalapi>=0.8.11",
 ]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.15.10",
+]

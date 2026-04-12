@@ -1,0 +1,61 @@
+* {
+    scrollbar-size: 0 0;
+    scrollbar-visibility: hidden;
+    border: none;
+}
+
+LoginContainer {
+    align: center middle;
+    background: #2e3440;
+    padding: 0;
+    margin: 0;
+}
+
+#login-dialog {
+    width: 50;
+    height: auto;
+    padding: 1 2;
+    background: #2e3440;
+    border: solid #434c5e;
+    border-title-color: #81a1c1;
+    border-title-align: center;
+    border-subtitle-align: center;
+}
+
+#login-status-label {
+    text-align: center;
+    color: #d8dee9;
+    width: 100%;
+}
+
+#url-label {
+    color: #88c0d0;
+    text-style: underline;
+    text-align: center;
+    margin: 1 0;
+    width: 100%;
+}
+
+#login-actions {
+    height: auto;
+    align: center middle;
+    margin-top: 1;
+}
+
+#login-actions Button {
+    margin: 0 1;
+    border: none;
+    background: #3b4252;
+    color: #eceff4;
+    min-width: 15;
+}
+
+#login-actions Button:hover {
+    background: #434c5e;
+}
+
+#login-actions Button:focus {
+    background: #81a1c1;
+    color: #2e3440;
+    text-style: bold;
+}
