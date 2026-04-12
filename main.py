@@ -77,6 +77,10 @@ class TidalTuiApp(App[None]):
         yield Container(id="root-container")
 
     def on_mount(self) -> None:
+        # Show a loading label immediately so the screen is never blank
+        self.query_one("#root-container").mount(
+            Label("Connecting to Tidal...", id="loading-label")
+        )
         self.startup_check()
 
     def show_status(self, text: str, is_error: bool = False) -> None:
@@ -115,17 +119,21 @@ class TidalTuiApp(App[None]):
 
     @work(thread=True)
     def startup_check(self) -> None:
-        self.call_from_thread(self.show_status, "Initializing...")
         file_ok = self.session_manager.load_session_file_only()
 
-        if file_ok:
-            valid = self.session_manager.check_session_valid()
-            if valid:
-                self.call_from_thread(self.show_main)
-            else:
-                self.call_from_thread(self.handle_session_expired)
-        else:
+        if not file_ok:
+            # No session file — go straight to login
             self.call_from_thread(self.show_login)
+            return
+
+        # Session file exists: show the UI immediately with cached data.
+        # The user sees their library at once; validation happens in parallel.
+        self.call_from_thread(self.show_main)
+
+        # Validate token with the API (this is the slow network call)
+        valid = self.session_manager.check_session_valid()
+        if not valid:
+            self.call_from_thread(self.handle_session_expired)
 
     def _clear_root(self) -> None:
         root = self.query_one("#root-container")

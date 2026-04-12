@@ -68,6 +68,7 @@ class MainContainer(Container):
         self.loaded_tracks = []
         self.playing_tracks = []
         self.playing_index = -1
+        self._username: str | None = None
 
     def _get_playing_track_id(self) -> int | None:
         if self.playing_tracks and 0 <= self.playing_index < len(self.playing_tracks):
@@ -90,12 +91,36 @@ class MainContainer(Container):
         if self._settings_file:
             self._settings.save(self._settings_file)
 
+    def _breadcrumb(self, section: str) -> str:
+        """Build a coloured breadcrumb: Tidal TUI > username > section.
+
+        Falls back to the short form (no username) when the table wrapper is
+        too narrow to display the full string without clipping.
+        """
+        if self._username:
+            full_plain = f"Tidal TUI > {self._username} > {section}"
+            try:
+                w = self.query_one("#table-wrapper").size.width
+                # Border chars (2) + one space of padding each side (2) = 4
+                available = w - 4 if w > 0 else len(full_plain) + 1
+            except Exception:
+                available = len(full_plain) + 1  # assume it fits
+
+            user_part = (
+                f" > [#5e81ac]{escape(self._username)}[/]"
+                if len(full_plain) <= available
+                else ""
+            )
+        else:
+            user_part = ""
+        return f"[#b48ead]Tidal TUI[/]{user_part} > [#81a1c1]{section}[/]"
+
     def on_mount(self) -> None:
         # Restore persisted volume
         self._app.player.set_volume(self._settings.volume)
-        self.query_one("#table-wrapper").border_title = (
-            "[#b48ead]Tidal TUI[/] > [#81a1c1]My Favorites[/]"
-        )
+        # Resolve username (may be None until session is validated)
+        self._username = self.data_provider.get_username()
+        self.query_one("#table-wrapper").border_title = self._breadcrumb("My Favorites")
         self.query_one("#library-menu").focus()
 
         if self.data_provider.playlists_cached:
@@ -133,9 +158,7 @@ class MainContainer(Container):
         if option_id == "fav":
             self.active_menu_selection = "fav"
             self.current_playlist_id = None
-            self.query_one("#table-wrapper").border_title = (
-                "[#b48ead]Tidal TUI[/] > [#81a1c1]My Favorites[/]"
-            )
+            self.query_one("#table-wrapper").border_title = self._breadcrumb("My Favorites")
             self.load_favorites()
         elif option_id.startswith("pl_"):
             self.active_menu_selection = "playlist"
@@ -149,9 +172,7 @@ class MainContainer(Container):
                         break
 
             clean_breadcrumb = escape(normalize_text(pl_name))
-            self.query_one("#table-wrapper").border_title = (
-                f"[#b48ead]Tidal TUI[/] > [#81a1c1]{clean_breadcrumb}[/]"
-            )
+            self.query_one("#table-wrapper").border_title = self._breadcrumb(clean_breadcrumb)
             self.load_playlist_tracks(self.current_playlist_id)
 
         self.query_one("#main-table").focus()

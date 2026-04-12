@@ -35,6 +35,9 @@ class TidalDataProvider:
         cache_file = (data_dir or Path("app_data")) / "music_cache.json"
         self._cache = TrackCache(cache_file)
 
+    def get_username(self) -> str | None:
+        return self.session_manager.get_username()
+
     @property
     def playlists_cached(self) -> bool:
         return self._cache.playlists_cached

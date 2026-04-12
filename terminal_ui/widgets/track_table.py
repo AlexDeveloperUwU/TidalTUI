@@ -82,12 +82,15 @@ class TrackTable(Vertical):
 
     def populate(self, tracks: list[CachedTrack], playing_id: int | None) -> None:
         table = self.query_one("#main-table", DataTable)
+
+        # Remember where the user was before we rebuild, so syncs don't jump them
+        saved_row = table.cursor_coordinate.row if table.row_count > 0 else 0
+
         table.clear(columns=True)
 
         # Calculate responsive column widths
         title_width, artist_width = self._calculate_column_widths(tracks)
 
-        # Use width= arg on add_column for each column individually
         self._title_col_key = table.add_column("Title", width=title_width)
         table.add_column("Artist", width=artist_width)
         table.add_column("Duration", width=10)
@@ -108,11 +111,14 @@ class TrackTable(Vertical):
         if tracks:
             try:
                 if playing_row is not None:
+                    # A track is playing — center on it
                     self._scroll_to_playing_row(table, playing_row)
                 else:
-                    table.move_cursor(row=0)
+                    # No playing track — restore the user's previous position
+                    restore = min(saved_row, len(tracks) - 1)
+                    table.move_cursor(row=restore)
             except Exception as e:
-                logger.warning(f"Could not pre-select table cursor: {e}")
+                logger.warning(f"Could not set table cursor: {e}")
 
     def refresh_marker(
         self, loaded_tracks: list[CachedTrack], playing_id: int | None

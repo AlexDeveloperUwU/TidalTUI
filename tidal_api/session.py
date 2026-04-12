@@ -78,3 +78,15 @@ class TidalSessionManager:
 
     def get_session(self) -> Session:
         return self.session
+
+    def get_username(self) -> str | None:
+        """Return display name from the loaded session user, or None if unavailable."""
+        user = getattr(self.session, "user", None)
+        if user is None:
+            return None
+        for attr in ("first_name", "username", "email"):
+            value = getattr(user, attr, None)
+            if value and isinstance(value, str):
+                return value
+        uid = getattr(user, "id", None)
+        return str(uid) if uid else None

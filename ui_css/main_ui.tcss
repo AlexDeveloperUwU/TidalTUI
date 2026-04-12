@@ -15,6 +15,13 @@ Screen {
     height: 100%;
 }
 
+#loading-label {
+    width: 100%;
+    height: 100%;
+    content-align: center middle;
+    color: #4c566a;
+}
+
 MainContainer {
     width: 100%;
     height: 100%;
