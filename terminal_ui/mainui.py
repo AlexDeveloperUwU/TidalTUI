@@ -1,6 +1,6 @@
 import logging
 import unicodedata
-from typing import ClassVar, Protocol, cast, override
+from typing import Any, ClassVar, Protocol, cast, override
 
 from textual import events, on, work
 from textual.app import ComposeResult
@@ -126,6 +126,12 @@ class MainContainer(Container):
         self.loaded_tracks = []
         self.playing_tracks = []
         self.playing_index = -1
+        self._title_col_key: Any = None
+
+    def _get_playing_track_id(self) -> int | None:
+        if self.playing_tracks and 0 <= self.playing_index < len(self.playing_tracks):
+            return self.playing_tracks[self.playing_index].id
+        return None
 
     @property
     def _app(self) -> AppWithExtended:
@@ -421,6 +427,7 @@ class MainContainer(Container):
         url = self.data_provider.get_track_stream_url(track_id)
         if url:
             self._app.player.play_track(url, name, duration)
+            self.app.call_from_thread(self._refresh_playing_marker)
             self.app.call_from_thread(self._app.show_status, "Playback Initialized.")
         else:
             self.app.call_from_thread(
@@ -462,20 +469,71 @@ class MainContainer(Container):
         except NoMatches:
             pass
 
+    def _scroll_to_playing_row(self, table: DataTable[Any], row: int) -> None:
+        """Move cursor to row and center it in the viewport."""
+        # scroll=False prevents DataTable's default "just make it visible" scroll
+        # so it doesn't fight with our centering scroll below.
+        table.move_cursor(row=row, scroll=False)
+
+        def do_center() -> None:
+            try:
+                region = table._get_row_region(row)  # type: ignore[attr-defined]
+                table.scroll_to_region(region, animate=True, center=True)
+            except Exception:
+                pass
+
+        # Defer until after the next layout pass so region coordinates are accurate.
+        # This matters when the table was just populated and hasn't been laid out yet.
+        table.call_after_refresh(do_center)
+
     def populate_tracks_table(self, tracks: list[CachedTrack]) -> None:
+        playing_id = self._get_playing_track_id()
         table = self.query_one("#main-table", DataTable)
         table.clear(columns=True)
-        table.add_columns("Title", "Artist", "Duration")
-        for track in tracks:
+        self._title_col_key, *_ = table.add_columns("Title", "Artist", "Duration")
+        playing_row: int | None = None
+        for i, track in enumerate(tracks):
+            is_playing = track.id == playing_id
+            prefix = "▶ " if is_playing else "  "
             table.add_row(
-                escape(trunc(track.name, _TRACK_TITLE_MAX)),
+                escape(prefix + trunc(track.name, _TRACK_TITLE_MAX)),
                 escape(trunc(track.artist_name, _TRACK_ARTIST_MAX)),
                 format_duration(track.duration),
                 key=str(track.id),
             )
+            if is_playing:
+                playing_row = i
 
         if tracks:
             try:
-                table.move_cursor(row=0)
+                if playing_row is not None:
+                    self._scroll_to_playing_row(table, playing_row)
+                else:
+                    table.move_cursor(row=0)
             except Exception as e:
                 logger.warning(f"Could not pre-select table cursor: {e}")
+
+    def _refresh_playing_marker(self) -> None:
+        if self._title_col_key is None:
+            return
+        playing_id = self._get_playing_track_id()
+        try:
+            table = self.query_one("#main-table", DataTable)
+            playing_row: int | None = None
+            for i, track in enumerate(self.loaded_tracks):
+                is_playing = track.id == playing_id
+                prefix = "▶ " if is_playing else "  "
+                try:
+                    table.update_cell(
+                        str(track.id),
+                        self._title_col_key,
+                        escape(prefix + trunc(track.name, _TRACK_TITLE_MAX)),
+                    )
+                except Exception:
+                    pass
+                if is_playing:
+                    playing_row = i
+            if playing_row is not None:
+                self._scroll_to_playing_row(table, playing_row)
+        except NoMatches:
+            pass

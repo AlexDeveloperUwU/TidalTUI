@@ -6,6 +6,7 @@ from typing import ClassVar, override
 
 from textual import events, work
 from textual.app import App, ComposeResult
+from textual.message import Message
 from textual.binding import Binding, BindingType
 from textual.containers import Container
 from textual.css.query import NoMatches
@@ -65,7 +66,7 @@ class TidalTuiApp(App[None]):
         self._notify_timer = None
 
     @override
-    def post_message(self, message: events.Message) -> bool:
+    def post_message(self, message: Message) -> bool:
         if isinstance(message, events.MouseEvent):
             return False
         return super().post_message(message)
