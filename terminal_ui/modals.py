@@ -6,25 +6,21 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Label
 
-# Each entry is either ("category", None) for a section header
-# or ("KEY", "description") for a binding row.
 _HELP: list[tuple[str, str | None]] = [
     ("Playback", None),
-    ("SPACE",   "Play / Pause"),
-    ("N",       "Next track"),
-    ("P",       "Previous track"),
-    ("A",       "Toggle shuffle"),
-    ("U / D",   "Volume +5% / -5%"),
-
+    ("SPACE", "Play / Pause"),
+    ("N", "Next track"),
+    ("P", "Previous track"),
+    ("A", "Toggle shuffle"),
+    ("U / D", "Volume +5% / -5%"),
     ("Library", None),
-    ("ENTER",   "Select playlist / play"),
-    ("S",       "Toggle sort order"),
-
+    ("ENTER", "Select playlist / play"),
+    ("S", "Toggle sort order"),
     ("Navigation", None),
-    ("L",       "Focus sidebar"),
-    ("T",       "Focus table"),
-    ("CTRL+L",  "Toggle sidebar"),
-    ("?",       "This help"),
+    ("L", "Focus sidebar"),
+    ("T", "Focus table"),
+    ("CTRL+L", "Toggle sidebar"),
+    ("?", "This help"),
 ]
 
 
