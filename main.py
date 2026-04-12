@@ -142,7 +142,12 @@ class TidalTuiApp(App[None]):
 
     def show_main(self) -> None:
         self._clear_root()
-        self.query_one("#root-container").mount(MainContainer(self.data_provider))
+        self.query_one("#root-container").mount(
+            MainContainer(
+                self.data_provider,
+                settings_file=APP_DATA_DIR / "user_settings.json",
+            )
+        )
         if self.is_first_run:
             self.push_screen(HelpScreen())
             self.is_first_run = False

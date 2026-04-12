@@ -1,4 +1,5 @@
 import logging
+import random
 from typing import ClassVar, cast, override
 
 from textual import on, work
@@ -9,10 +10,13 @@ from textual.css.query import NoMatches
 from textual.markup import escape
 from textual.widgets import DataTable, OptionList
 
+from pathlib import Path
+
 from tidal_api.models import CachedTrack
 from tidal_api.provider import TidalDataProvider
 from terminal_ui.modals import HelpScreen
 from terminal_ui.protocols import AppWithExtended
+from terminal_ui.user_settings import UserSettings
 from terminal_ui.utils import _TRACK_TITLE_MAX, normalize_text, trunc
 from terminal_ui.widgets.player_footer import PlayerFooter
 from terminal_ui.widgets.sidebar import LibrarySidebar
@@ -30,6 +34,7 @@ class MainContainer(Container):
         Binding("space", "toggle_playback", "Play/Pause"),
         Binding("n", "next_track", "Next"),
         Binding("p", "prev_track", "Prev"),
+        Binding("a", "toggle_shuffle", "Shuffle"),
         Binding("u", "volume_up", "Vol+"),
         Binding("d", "volume_down", "Vol-"),
         Binding("?", "show_help", "Help"),
@@ -44,12 +49,21 @@ class MainContainer(Container):
     playing_tracks: list[CachedTrack]
     playing_index: int
 
-    def __init__(self, data_provider: TidalDataProvider, id: str | None = None) -> None:
+    def __init__(
+        self,
+        data_provider: TidalDataProvider,
+        settings_file: Path | None = None,
+        id: str | None = None,
+    ) -> None:
         super().__init__(id=id)
         self.data_provider = data_provider
+        self._settings_file = settings_file
+        self._settings = UserSettings.load(settings_file) if settings_file else UserSettings()
+
         self.active_menu_selection = "fav"
         self.current_playlist_id = None
-        self.newest_first = True
+        self.newest_first = self._settings.newest_first
+        self.shuffle_mode = self._settings.shuffle_mode
 
         self.loaded_tracks = []
         self.playing_tracks = []
@@ -72,7 +86,13 @@ class MainContainer(Container):
                 yield TrackTable(id="table-wrapper")
             yield PlayerFooter(self._app.player, id="footer-box")
 
+    def _save_settings(self) -> None:
+        if self._settings_file:
+            self._settings.save(self._settings_file)
+
     def on_mount(self) -> None:
+        # Restore persisted volume
+        self._app.player.set_volume(self._settings.volume)
         self.query_one("#table-wrapper").border_title = (
             "[#b48ead]Tidal TUI[/] > [#81a1c1]My Favorites[/]"
         )
@@ -273,17 +293,19 @@ class MainContainer(Container):
         player.toggle_playback()
 
     def action_next_track(self) -> None:
-        if (
-            self.playing_tracks
-            and self.playing_index >= 0
-            and self.playing_index < len(self.playing_tracks) - 1
-        ):
+        if not self.playing_tracks:
+            return
+        if self.shuffle_mode:
+            self.playing_index = random.randrange(len(self.playing_tracks))
+        elif self.playing_index < len(self.playing_tracks) - 1:
             self.playing_index += 1
-            track = self.playing_tracks[self.playing_index]
-            self._start_playback(
-                track.id, trunc(track.name, _TRACK_TITLE_MAX), track.duration
-            )
-            self._update_table_cursor()
+        else:
+            return
+        track = self.playing_tracks[self.playing_index]
+        self._start_playback(
+            track.id, trunc(track.name, _TRACK_TITLE_MAX), track.duration
+        )
+        self._update_table_cursor()
 
     def action_prev_track(self) -> None:
         if self.playing_tracks and self.playing_index > 0:
@@ -294,20 +316,33 @@ class MainContainer(Container):
             )
             self._update_table_cursor()
 
+    def action_toggle_shuffle(self) -> None:
+        self.shuffle_mode = not self.shuffle_mode
+        self._settings.shuffle_mode = self.shuffle_mode
+        self._save_settings()
+        label = "[#a3be8c]ON[/]" if self.shuffle_mode else "[#4c566a]OFF[/]"
+        self._app.show_status(f"Shuffle: {label}")
+
     def action_volume_up(self) -> None:
         player = self._app.player
         new_vol = min(100, player.get_volume() + 5)
         player.set_volume(new_vol)
+        self._settings.volume = new_vol
+        self._save_settings()
         self._app.show_status(f"Volume: {new_vol}%")
 
     def action_volume_down(self) -> None:
         player = self._app.player
         new_vol = max(0, player.get_volume() - 5)
         player.set_volume(new_vol)
+        self._settings.volume = new_vol
+        self._save_settings()
         self._app.show_status(f"Volume: {new_vol}%")
 
     def action_toggle_sort(self) -> None:
         self.newest_first = not self.newest_first
+        self._settings.newest_first = self.newest_first
+        self._save_settings()
         label = "Newest first" if self.newest_first else "Oldest first"
         self._app.show_status(f"Sort: {label}")
 
