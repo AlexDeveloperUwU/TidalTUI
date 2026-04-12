@@ -110,6 +110,16 @@ class TidalPlayer:
         else:
             self._player.play()
 
+    def get_volume(self) -> int:
+        """Return current VLC volume (0–100)."""
+        return int(self._player.audio_get_volume())  # type: ignore[attr-defined]
+
+    def set_volume(self, volume: int) -> None:
+        """Set VLC volume, clamped to 0–100."""
+        self._player.audio_set_volume(  # type: ignore[attr-defined]
+            max(0, min(100, volume))
+        )
+
     def stop(self) -> None:
         self._stop_event.set()
         self._player.stop()

@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(del \"D:\\\\Documents\\\\Dev\\\\Applications\\\\TidalTUI\\\\terminal_ui\\\\mainui.py\")",
+      "Bash(del \"D:\\\\Documents\\\\Dev\\\\Applications\\\\TidalTUI\\\\tidal_api\\\\music.py\")"
+    ]
+  }
+}

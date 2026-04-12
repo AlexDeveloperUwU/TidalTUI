@@ -15,8 +15,9 @@ from textual.widgets import Label
 
 from audio_api.player import TidalPlayer
 from terminal_ui.login import LoginContainer
-from terminal_ui.mainui import HelpScreen, MainContainer
-from tidal_api.music import TidalDataProvider
+from terminal_ui.main_view import MainContainer
+from terminal_ui.modals import HelpScreen
+from tidal_api.provider import TidalDataProvider
 from tidal_api.session import TidalSessionManager
 
 APP_DATA_DIR = Path(os.environ.get("TIDALTUI_DATA_DIR", "app_data"))

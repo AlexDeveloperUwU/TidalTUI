@@ -7,7 +7,7 @@ from textual.app import ComposeResult
 from textual.containers import Center, Container, Horizontal, Middle, Vertical
 from textual.widgets import Button, Label
 
-from terminal_ui.mainui import AppWithExtended
+from terminal_ui.protocols import AppWithExtended
 from tidal_api.session import TidalSessionManager
 
 logger = logging.getLogger(__name__)

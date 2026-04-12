@@ -1,0 +1,70 @@
+import json
+import logging
+from dataclasses import asdict
+from pathlib import Path
+
+from tidal_api.models import CachedPlaylist, CachedTrack
+
+logger = logging.getLogger(__name__)
+
+
+class TrackCache:
+    favorites: list[CachedTrack] | None
+    playlists: list[CachedPlaylist] | None
+    playlist_tracks: dict[str, list[CachedTrack]]
+
+    def __init__(self, cache_file: Path) -> None:
+        self._cache_file = cache_file
+        self.favorites = None
+        self.playlists = None
+        self.playlist_tracks = {}
+        self.load()
+
+    @property
+    def favorites_cached(self) -> bool:
+        return self.favorites is not None
+
+    @property
+    def playlists_cached(self) -> bool:
+        return self.playlists is not None
+
+    def load(self) -> None:
+        try:
+            if not self._cache_file.exists():
+                return
+            with open(self._cache_file, "r", encoding="utf-8") as f:
+                raw: dict[str, object] = json.load(f)
+
+            if "favorite_tracks" in raw:
+                fav_raw = raw["favorite_tracks"]
+                if isinstance(fav_raw, list):
+                    self.favorites = [CachedTrack(**t) for t in fav_raw]
+
+            if "user_playlists" in raw:
+                pl_raw = raw["user_playlists"]
+                if isinstance(pl_raw, list):
+                    self.playlists = [CachedPlaylist(**p) for p in pl_raw]
+
+            for key, items in raw.items():
+                if str(key).startswith("playlist_tracks_"):
+                    pid = str(key)[len("playlist_tracks_"):]
+                    if isinstance(items, list):
+                        self.playlist_tracks[pid] = [CachedTrack(**t) for t in items]
+
+        except Exception as e:
+            logger.error(f"Failed to load disk cache: {e}")
+
+    def save(self) -> None:
+        try:
+            raw: dict[str, object] = {}
+            if self.favorites is not None:
+                raw["favorite_tracks"] = [asdict(t) for t in self.favorites]
+            if self.playlists is not None:
+                raw["user_playlists"] = [asdict(p) for p in self.playlists]
+            for pid, tracks in self.playlist_tracks.items():
+                raw[f"playlist_tracks_{pid}"] = [asdict(t) for t in tracks]
+            self._cache_file.parent.mkdir(parents=True, exist_ok=True)
+            with open(self._cache_file, "w", encoding="utf-8") as f:
+                json.dump(raw, f)
+        except Exception as e:
+            logger.error(f"Failed to save disk cache: {e}")

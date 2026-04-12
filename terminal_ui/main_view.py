@@ -1,0 +1,317 @@
+import logging
+from typing import ClassVar, cast, override
+
+from textual import on, work
+from textual.app import ComposeResult
+from textual.binding import Binding, BindingType
+from textual.containers import Container, Horizontal, Vertical
+from textual.css.query import NoMatches
+from textual.markup import escape
+from textual.widgets import DataTable, OptionList
+
+from tidal_api.models import CachedTrack
+from tidal_api.provider import TidalDataProvider
+from terminal_ui.modals import HelpScreen
+from terminal_ui.protocols import AppWithExtended
+from terminal_ui.utils import _TRACK_TITLE_MAX, normalize_text, trunc
+from terminal_ui.widgets.player_footer import PlayerFooter
+from terminal_ui.widgets.sidebar import LibrarySidebar
+from terminal_ui.widgets.track_table import TrackTable
+
+logger = logging.getLogger(__name__)
+
+
+class MainContainer(Container):
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("ctrl+l", "toggle_sidebar", "Sidebar Toggle"),
+        Binding("l", "focus_sidebar", "Focus Library"),
+        Binding("t", "focus_table", "Focus Table"),
+        Binding("s", "toggle_sort", "Sort"),
+        Binding("space", "toggle_playback", "Play/Pause"),
+        Binding("n", "next_track", "Next"),
+        Binding("p", "prev_track", "Prev"),
+        Binding("u", "volume_up", "Vol+"),
+        Binding("d", "volume_down", "Vol-"),
+        Binding("?", "show_help", "Help"),
+    ]
+
+    data_provider: TidalDataProvider
+    active_menu_selection: str
+    current_playlist_id: str | None
+    newest_first: bool
+
+    loaded_tracks: list[CachedTrack]
+    playing_tracks: list[CachedTrack]
+    playing_index: int
+
+    def __init__(self, data_provider: TidalDataProvider, id: str | None = None) -> None:
+        super().__init__(id=id)
+        self.data_provider = data_provider
+        self.active_menu_selection = "fav"
+        self.current_playlist_id = None
+        self.newest_first = True
+
+        self.loaded_tracks = []
+        self.playing_tracks = []
+        self.playing_index = -1
+
+    def _get_playing_track_id(self) -> int | None:
+        if self.playing_tracks and 0 <= self.playing_index < len(self.playing_tracks):
+            return self.playing_tracks[self.playing_index].id
+        return None
+
+    @property
+    def _app(self) -> AppWithExtended:
+        return cast(AppWithExtended, cast(object, self.app))
+
+    @override
+    def compose(self) -> ComposeResult:
+        with Vertical(id="main-ui-wrapper"):
+            with Horizontal(id="center-area"):
+                yield LibrarySidebar(id="sidebar-wrapper")
+                yield TrackTable(id="table-wrapper")
+            yield PlayerFooter(self._app.player, id="footer-box")
+
+    def on_mount(self) -> None:
+        self.query_one("#table-wrapper").border_title = (
+            "[#b48ead]Tidal TUI[/] > [#81a1c1]My Favorites[/]"
+        )
+        self.query_one("#library-menu").focus()
+
+        if self.data_provider.playlists_cached:
+            self.query_one(LibrarySidebar).populate(
+                self.data_provider.get_user_playlists(self.newest_first)
+            )
+            if (
+                self.active_menu_selection == "fav"
+                and self.data_provider.favorites_cached
+            ):
+                tracks = self.data_provider.get_favorite_tracks(self.newest_first)
+                self.loaded_tracks = tracks
+                self.query_one(TrackTable).populate(
+                    tracks, self._get_playing_track_id()
+                )
+
+        self.refresh_cache_and_sidebar()
+        self._app.show_status("Syncing library...")
+
+    def _update_table_cursor(self) -> None:
+        try:
+            table = self.query_one("#main-table", DataTable)
+            table.move_cursor(row=self.playing_index)
+        except NoMatches:
+            pass
+
+    # ── Event handlers ──────────────────────────────────────────────────────────
+
+    @on(OptionList.OptionSelected, "#library-menu")
+    def handle_menu_selection(self, event: OptionList.OptionSelected) -> None:
+        if not event.option.id:
+            return
+
+        option_id = str(event.option.id)
+        if option_id == "fav":
+            self.active_menu_selection = "fav"
+            self.current_playlist_id = None
+            self.query_one("#table-wrapper").border_title = (
+                "[#b48ead]Tidal TUI[/] > [#81a1c1]My Favorites[/]"
+            )
+            self.load_favorites()
+        elif option_id.startswith("pl_"):
+            self.active_menu_selection = "playlist"
+            self.current_playlist_id = option_id[3:]
+
+            pl_name = "Playlist"
+            if self.data_provider.playlists_cached:
+                for pl in self.data_provider.get_user_playlists(newest_first=False):
+                    if pl.id == self.current_playlist_id:
+                        pl_name = pl.name
+                        break
+
+            clean_breadcrumb = escape(normalize_text(pl_name))
+            self.query_one("#table-wrapper").border_title = (
+                f"[#b48ead]Tidal TUI[/] > [#81a1c1]{clean_breadcrumb}[/]"
+            )
+            self.load_playlist_tracks(self.current_playlist_id)
+
+        self.query_one("#main-table").focus()
+
+    @on(DataTable.RowSelected, "#main-table")
+    def handle_row_selection(self, event: DataTable.RowSelected) -> None:
+        row_key = str(event.row_key.value)
+        track_id = int(row_key)
+
+        self.playing_tracks = self.loaded_tracks
+        for i, track in enumerate(self.playing_tracks):
+            if track.id == track_id:
+                self.playing_index = i
+                break
+
+        track = self.data_provider.get_cached_track(track_id)
+        if track:
+            self._start_playback(
+                track_id, trunc(track.name, _TRACK_TITLE_MAX), track.duration
+            )
+        else:
+            self._app.show_status("Track info not found.", True)
+
+    # ── Background workers ───────────────────────────────────────────────────────
+
+    @work(thread=True)
+    def refresh_cache_and_sidebar(self) -> None:
+        try:
+            self.data_provider.refresh_core_library()
+            playlists = self.data_provider.get_user_playlists(
+                newest_first=self.newest_first
+            )
+            self.app.call_from_thread(
+                self.query_one(LibrarySidebar).populate, playlists
+            )
+
+            if self.active_menu_selection == "fav":
+                self.load_favorites()
+            elif self.active_menu_selection == "playlist" and self.current_playlist_id:
+                self.load_playlist_tracks(self.current_playlist_id)
+
+            self.data_provider.refresh_all_playlist_tracks()
+        except Exception as e:
+            logger.warning(f"Background cache refresh failed: {e}")
+
+    @work(thread=True)
+    def _start_playback(self, track_id: int, name: str, duration: int) -> None:
+        self.app.call_from_thread(self._app.show_status, "Acquiring Stream...")
+
+        url = self.data_provider.get_track_stream_url(track_id)
+        if url:
+            self._app.player.play_track(url, name, duration)
+            self.app.call_from_thread(
+                self.query_one(TrackTable).refresh_marker,
+                self.loaded_tracks,
+                self._get_playing_track_id(),
+            )
+            self.app.call_from_thread(self._app.show_status, "Playback Initialized.")
+        else:
+            self.app.call_from_thread(
+                self._app.show_status, "Failed to get stream URL.", True
+            )
+
+    @work(thread=True)
+    def load_favorites(self) -> None:
+        self.app.call_from_thread(self.query_one(TrackTable).set_loading, True)
+        try:
+            tracks = self.data_provider.get_favorite_tracks(
+                newest_first=self.newest_first
+            )
+            self.loaded_tracks = tracks
+            self.app.call_from_thread(
+                self.query_one(TrackTable).populate,
+                tracks,
+                self._get_playing_track_id(),
+            )
+        except Exception as e:
+            logger.error(f"Error loading favorites: {e}")
+        finally:
+            self.app.call_from_thread(self.query_one(TrackTable).set_loading, False)
+
+    @work(thread=True)
+    def load_playlist_tracks(self, playlist_id: str) -> None:
+        self.app.call_from_thread(self.query_one(TrackTable).set_loading, True)
+        try:
+            tracks = self.data_provider.get_playlist_tracks(
+                playlist_id, newest_first=self.newest_first
+            )
+            self.loaded_tracks = tracks
+            self.app.call_from_thread(
+                self.query_one(TrackTable).populate,
+                tracks,
+                self._get_playing_track_id(),
+            )
+        except Exception as e:
+            logger.error(f"Error loading playlist tracks: {e}")
+        finally:
+            self.app.call_from_thread(self.query_one(TrackTable).set_loading, False)
+
+    # ── Actions ──────────────────────────────────────────────────────────────────
+
+    def action_toggle_sidebar(self) -> None:
+        visible = self.query_one(LibrarySidebar).toggle_visible()
+        if not visible:
+            self.query_one("#main-table").focus()
+
+    def action_focus_sidebar(self) -> None:
+        target_id = (
+            "fav"
+            if self.active_menu_selection == "fav"
+            else f"pl_{self.current_playlist_id}"
+        )
+        self.query_one(LibrarySidebar).focus_option(target_id)
+
+    def action_focus_table(self) -> None:
+        self.query_one("#main-table").focus()
+
+    def action_show_help(self) -> None:
+        self.app.push_screen(HelpScreen())
+
+    def action_toggle_playback(self) -> None:
+        player = self._app.player
+
+        if not player.current_track_name and self.loaded_tracks:
+            try:
+                table = self.query_one("#main-table", DataTable)
+                row_idx = table.cursor_coordinate.row
+                if 0 <= row_idx < len(self.loaded_tracks):
+                    track = self.loaded_tracks[row_idx]
+                    self.playing_tracks = self.loaded_tracks
+                    self.playing_index = row_idx
+                    self._start_playback(
+                        track.id, trunc(track.name, _TRACK_TITLE_MAX), track.duration
+                    )
+                    return
+            except Exception as e:
+                logger.error(f"Could not initiate playback from selection: {e}")
+
+        player.toggle_playback()
+
+    def action_next_track(self) -> None:
+        if (
+            self.playing_tracks
+            and self.playing_index >= 0
+            and self.playing_index < len(self.playing_tracks) - 1
+        ):
+            self.playing_index += 1
+            track = self.playing_tracks[self.playing_index]
+            self._start_playback(
+                track.id, trunc(track.name, _TRACK_TITLE_MAX), track.duration
+            )
+            self._update_table_cursor()
+
+    def action_prev_track(self) -> None:
+        if self.playing_tracks and self.playing_index > 0:
+            self.playing_index -= 1
+            track = self.playing_tracks[self.playing_index]
+            self._start_playback(
+                track.id, trunc(track.name, _TRACK_TITLE_MAX), track.duration
+            )
+            self._update_table_cursor()
+
+    def action_volume_up(self) -> None:
+        player = self._app.player
+        new_vol = min(100, player.get_volume() + 5)
+        player.set_volume(new_vol)
+        self._app.show_status(f"Volume: {new_vol}%")
+
+    def action_volume_down(self) -> None:
+        player = self._app.player
+        new_vol = max(0, player.get_volume() - 5)
+        player.set_volume(new_vol)
+        self._app.show_status(f"Volume: {new_vol}%")
+
+    def action_toggle_sort(self) -> None:
+        self.newest_first = not self.newest_first
+        label = "Newest first" if self.newest_first else "Oldest first"
+        self._app.show_status(f"Sort: {label}")
+
+        if self.active_menu_selection == "fav":
+            self.load_favorites()
+        elif self.active_menu_selection == "playlist" and self.current_playlist_id:
+            self.load_playlist_tracks(self.current_playlist_id)
