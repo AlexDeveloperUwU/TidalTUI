@@ -294,9 +294,9 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "python-vlc", specifier = ">=3.0.21203" },
-    { name = "textual", specifier = ">=8.2.3" },
-    { name = "tidalapi", specifier = ">=0.8.11" },
+    { name = "python-vlc", specifier = ">=3.0.21203,<4" },
+    { name = "textual", specifier = ">=8.2.3,<9" },
+    { name = "tidalapi", specifier = ">=0.8.11,<1" },
 ]
 
 [package.metadata.requires-dev]

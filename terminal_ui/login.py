@@ -1,12 +1,13 @@
 import logging
 import webbrowser
-from typing import Any, Callable, cast, override
+from typing import Callable, cast, override
 
 from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Center, Container, Horizontal, Middle, Vertical
 from textual.widgets import Button, Label
 
+from terminal_ui.mainui import AppWithExtended
 from tidal_api.session import TidalSessionManager
 
 logger = logging.getLogger(__name__)
@@ -27,6 +28,10 @@ class LoginContainer(Container):
         self.session_manager = session_manager
         self.on_login_result = on_login_result
         self._login_url = ""
+
+    @property
+    def _app(self) -> AppWithExtended:
+        return cast(AppWithExtended, cast(object, self.app))
 
     @override
     def compose(self) -> ComposeResult:
@@ -65,19 +70,16 @@ class LoginContainer(Container):
         self.query_one("#login-actions").display = True
         self.query_one("#btn-browser").focus()
 
-        app = cast(Any, self.app)
-        app.show_status("Action required: Press Enter to open browser.")
+        self._app.show_status("Action required: Press Enter to open browser.")
 
     @on(Button.Pressed, "#btn-browser")
     def open_browser(self) -> None:
         if self._login_url:
             webbrowser.open(self._login_url)
-            app = cast(Any, self.app)
-            app.show_status("Browser opened.")
+            self._app.show_status("Browser opened.")
 
     @on(Button.Pressed, "#btn-copy")
     def copy_link(self) -> None:
         if self._login_url:
-            app = cast(Any, self.app)
-            app.copy_to_clipboard(self._login_url)
-            app.show_status("Link copied to clipboard.")
+            self.app.copy_to_clipboard(self._login_url)
+            self._app.show_status("Link copied to clipboard.")

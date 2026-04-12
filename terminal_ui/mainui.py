@@ -1,22 +1,23 @@
 import logging
 import unicodedata
-from typing import Any, ClassVar, Protocol, cast, override
+from typing import ClassVar, Protocol, cast, override
 
 from textual import events, on, work
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Container, Horizontal, Vertical
+from textual.css.query import NoMatches
 from textual.markup import escape
 from textual.screen import ModalScreen
 from textual.widgets import DataTable, Label, OptionList
-from textual.widgets.option_list import Option
+from textual.widgets.option_list import Option, OptionDoesNotExist
 
-from audio_api.player import TidalPlayer
+from audio_api.player import PlayerState, TidalPlayer
 from tidal_api.music import CachedPlaylist, CachedTrack, TidalDataProvider
 
 logger = logging.getLogger(__name__)
 
-_TRACK_TITLE_MAX = 42
+_TRACK_TITLE_MAX = 35
 _TRACK_ARTIST_MAX = 28
 
 
@@ -46,11 +47,11 @@ def format_duration(seconds: int) -> str:
     return f"{minutes}:{secs:02d}"
 
 
-class HelpScreen(ModalScreen):
+class HelpScreen(ModalScreen[None]):
     @override
     def compose(self) -> ComposeResult:
         with Vertical(id="help-dialog"):
-            yield Label("[ COMMAND CENTER ]", classes="help-section-title")
+            yield Label("COMMAND CENTER", classes="help-title")
 
             yield Label("Navigation", classes="help-section-title")
             with Horizontal(classes="help-row"):
@@ -75,10 +76,10 @@ class HelpScreen(ModalScreen):
                 yield Label("Toggle Play/Pause", classes="help-desc")
             with Horizontal(classes="help-row"):
                 yield Label("N", classes="help-key")
-                yield Label("Play Next >>", classes="help-desc")
+                yield Label("Play Next Track", classes="help-desc")
             with Horizontal(classes="help-row"):
                 yield Label("P", classes="help-key")
-                yield Label("Play Previous <<", classes="help-desc")
+                yield Label("Play Previous Track", classes="help-desc")
             with Horizontal(classes="help-row"):
                 yield Label("S", classes="help-key")
                 yield Label("Toggle sort (Newest/Oldest)", classes="help-desc")
@@ -86,7 +87,7 @@ class HelpScreen(ModalScreen):
             yield Label("Press any key to close", id="help-close-hint")
 
     def on_mount(self) -> None:
-        self.query_one("#help-dialog").border_title = "[ Help & Controls ]"
+        self.query_one("#help-dialog").border_title = "Help & Controls"
 
     def on_key(self, event: events.Key) -> None:
         event.stop()
@@ -126,6 +127,15 @@ class MainContainer(Container):
         self.playing_tracks = []
         self.playing_index = -1
 
+    @property
+    def _app(self) -> AppWithExtended:
+        return cast(AppWithExtended, cast(object, self.app))
+
+    def _render_shortcuts(self, width: int = 120) -> str:
+        if width < 115:
+            return escape("[?]")
+        return escape("[?] Help")
+
     @override
     def compose(self) -> ComposeResult:
         with Vertical(id="main-ui-wrapper"):
@@ -139,60 +149,79 @@ class MainContainer(Container):
                 yield Label("Choose a track to play", id="player-info")
                 with Horizontal(id="footer-right"):
                     yield Label(
-                        "[#88c0d0][?] Help   [Space] Play/Pause   [P] Prev   [N] Next[/]",
+                        self._render_shortcuts(),
                         id="shortcuts-text",
                     )
                     yield Label("", id="status-text")
 
     def on_mount(self) -> None:
-        self.query_one("#sidebar-wrapper").border_title = "[ Library ]"
+        self.query_one("#sidebar-wrapper").border_title = "Library"
         table_wrapper = self.query_one("#table-wrapper")
         table_wrapper.border_title = "[#b48ead]Tidal TUI[/] > [#81a1c1]My Favorites[/]"
 
         table = self.query_one("#main-table", DataTable)
         table.cursor_type = "row"
         table.zebra_stripes = False
-        table.show_horizontal_lines = True
+        table.show_horizontal_lines = True  # type: ignore[attr-defined]
 
         self.query_one("#library-menu").focus()
 
-        if self.data_provider._playlists is not None:
+        if self.data_provider.playlists_cached:
             self.populate_sidebar(
                 self.data_provider.get_user_playlists(self.newest_first)
             )
             if (
                 self.active_menu_selection == "fav"
-                and self.data_provider._favorites is not None
+                and self.data_provider.favorites_cached
             ):
                 self.populate_tracks_table(
                     self.data_provider.get_favorite_tracks(self.newest_first)
                 )
 
+        self._update_responsive_ui()
         self.refresh_cache_and_sidebar()
         self.set_interval(0.5, self.update_player_info)
-        cast(AppWithExtended, self.app).show_status("Syncing library...")
+        self._app.show_status("Syncing library...")
+
+    def on_resize(self, event: events.Resize) -> None:
+        self._update_responsive_ui(event.size.width)
+
+    def _update_responsive_ui(self, width: int | None = None) -> None:
+        if width is None:
+            app_size = getattr(self.app, "size", None)
+            width = int(app_size.width) if app_size else 120
+
+        try:
+            shortcuts_label = self.query_one("#shortcuts-text", Label)
+            shortcuts_label.update(self._render_shortcuts(width=width))
+        except NoMatches:
+            pass  # widget not yet mounted
+        self.update_player_info()
 
     def update_player_info(self) -> None:
         try:
             info = self.query_one("#player-info", Label)
-        except Exception:
+        except NoMatches:
             return
 
-        player = cast(AppWithExtended, self.app).player
+        player = self._app.player
 
         if not player.current_track_name:
-            info.update("Choose a track to play")
+            info.update("Play something! (＾▽＾)")
             return
 
-        safe_name = escape(trunc(player.current_track_name, 35))
+        width = getattr(self.app, "size", None)
+        term_width = width.width if width else 120
+        max_title_len = 35 if term_width >= 110 else 20
+        safe_name = escape(trunc(player.current_track_name, max_title_len))
 
-        if player.is_buffering:
+        if player.state == PlayerState.BUFFERING:
             info.update(
                 f"[#ebcb8b][...][/] [#eceff4]{safe_name}[/]  [#88c0d0]Buffering track...[/]"
             )
             return
 
-        status_icon = "[>]" if player.is_playing else "[||]"
+        status_icon = ">" if player.state == PlayerState.PLAYING else "||"
 
         progress = 0.0
         if player.duration > 0:
@@ -233,19 +262,21 @@ class MainContainer(Container):
     def populate_sidebar(self, playlists: list[CachedPlaylist]) -> None:
         menu = self.query_one("#library-menu", OptionList)
         menu.clear_options()
-        menu.add_option(Option(" +-- My Favorites", id="fav"))
 
-        max_len = len(" +-- My Favorites")
+        menu.add_option(Option(" ├── My Favorites", id="fav"))
+        menu.highlighted = 0
+
+        max_len = len(" ├── My Favorites")
         for i, pl in enumerate(playlists):
             clean_name = trunc(pl.name, 60)
-            prefix = " \\-- " if i == len(playlists) - 1 else " +-- "
+            prefix = " └── " if i == len(playlists) - 1 else " ├── "
             full_str = f"{prefix}{clean_name}"
             max_len = max(max_len, len(full_str))
             menu.add_option(Option(escape(full_str), id=f"pl_{pl.id}"))
 
         sidebar = self.query_one("#sidebar-wrapper")
         sidebar.styles.width = max_len + 4
-        cast(AppWithExtended, self.app).show_status("Ready.")
+        self._app.show_status("Ready.")
 
     def action_toggle_sidebar(self) -> None:
         sidebar = self.query_one("#sidebar-wrapper")
@@ -264,7 +295,7 @@ class MainContainer(Container):
         try:
             idx = menu.get_option_index(target_id)
             menu.highlighted = idx
-        except Exception:
+        except OptionDoesNotExist:
             pass
 
     def action_focus_table(self) -> None:
@@ -274,13 +305,30 @@ class MainContainer(Container):
         self.app.push_screen(HelpScreen())
 
     def action_toggle_playback(self) -> None:
-        cast(AppWithExtended, self.app).player.toggle_playback()
+        player = self._app.player
+
+        if not player.current_track_name and self.loaded_tracks:
+            try:
+                table = self.query_one("#main-table", DataTable)
+                row_idx = table.cursor_coordinate.row
+                if 0 <= row_idx < len(self.loaded_tracks):
+                    track = self.loaded_tracks[row_idx]
+                    self.playing_tracks = self.loaded_tracks
+                    self.playing_index = row_idx
+                    self._start_playback(
+                        track.id, trunc(track.name, _TRACK_TITLE_MAX), track.duration
+                    )
+                    return
+            except Exception as e:
+                logger.error(f"Could not initiate playback from selection: {e}")
+
+        player.toggle_playback()
 
     def _update_table_cursor(self) -> None:
         try:
             table = self.query_one("#main-table", DataTable)
             table.move_cursor(row=self.playing_index)
-        except Exception:
+        except NoMatches:
             pass
 
     def action_next_track(self) -> None:
@@ -308,7 +356,7 @@ class MainContainer(Container):
     def action_toggle_sort(self) -> None:
         self.newest_first = not self.newest_first
         label = "Newest first" if self.newest_first else "Oldest first"
-        cast(AppWithExtended, self.app).show_status(f"Sort: {label}")
+        self._app.show_status(f"Sort: {label}")
 
         if self.active_menu_selection == "fav":
             self.load_favorites()
@@ -333,8 +381,8 @@ class MainContainer(Container):
             self.current_playlist_id = option_id[3:]
 
             pl_name = "Playlist"
-            if self.data_provider._playlists:
-                for pl in self.data_provider._playlists:
+            if self.data_provider.playlists_cached:
+                for pl in self.data_provider.get_user_playlists(newest_first=False):
                     if pl.id == self.current_playlist_id:
                         pl_name = pl.name
                         break
@@ -364,20 +412,19 @@ class MainContainer(Container):
                 track_id, trunc(track.name, _TRACK_TITLE_MAX), track.duration
             )
         else:
-            cast(AppWithExtended, self.app).show_status("Track info not found.", True)
+            self._app.show_status("Track info not found.", True)
 
     @work(thread=True)
     def _start_playback(self, track_id: int, name: str, duration: int) -> None:
-        app = cast(AppWithExtended, self.app)
-        self.app.call_from_thread(app.show_status, f"Acquiring Stream...")
+        self.app.call_from_thread(self._app.show_status, "Acquiring Stream...")
 
         url = self.data_provider.get_track_stream_url(track_id)
         if url:
-            app.player.play_track(url, name, duration)
-            self.app.call_from_thread(app.show_status, "Playback Initialized.")
+            self._app.player.play_track(url, name, duration)
+            self.app.call_from_thread(self._app.show_status, "Playback Initialized.")
         else:
             self.app.call_from_thread(
-                app.show_status, "Failed to get stream URL.", True
+                self._app.show_status, "Failed to get stream URL.", True
             )
 
     @work(thread=True)
@@ -412,7 +459,7 @@ class MainContainer(Container):
         try:
             table = self.query_one("#main-table", DataTable)
             table.loading = loading
-        except Exception:
+        except NoMatches:
             pass
 
     def populate_tracks_table(self, tracks: list[CachedTrack]) -> None:
@@ -426,3 +473,9 @@ class MainContainer(Container):
                 format_duration(track.duration),
                 key=str(track.id),
             )
+
+        if tracks:
+            try:
+                table.move_cursor(row=0)
+            except Exception as e:
+                logger.warning(f"Could not pre-select table cursor: {e}")

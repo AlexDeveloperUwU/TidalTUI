@@ -1,4 +1,5 @@
 import logging
+import os
 from concurrent.futures import Future
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,12 @@ class TidalSessionManager:
     def __init__(self, session_file: Path) -> None:
         self.session_file = session_file
         self.session = Session()
-        self.session.audio_quality = Quality.high_lossless
+        quality_str = os.environ.get("TIDALTUI_QUALITY", "high_lossless")
+        self.session.audio_quality = (
+            Quality[quality_str]
+            if quality_str in Quality.__members__
+            else Quality.high_lossless
+        )
 
     def load_session_file_only(self) -> bool:
         try:

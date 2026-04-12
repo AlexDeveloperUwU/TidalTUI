@@ -1,28 +1,41 @@
 import logging
 import threading
 import time
-from typing import Callable
+from enum import Enum, auto
+from typing import Any, Callable
 
 import vlc
 
 logger = logging.getLogger(__name__)
 
 
+class PlayerState(Enum):
+    IDLE = auto()
+    BUFFERING = auto()
+    PLAYING = auto()
+    PAUSED = auto()
+
+
 class TidalPlayer:
-    def __init__(self, on_track_end: Callable[[], None] | None = None) -> None:
+    def __init__(
+        self,
+        on_track_end: Callable[[], None] | None = None,
+        vlc_flags: str = "--no-video --quiet --drop-late-frames",
+    ) -> None:
         self.current_track_name: str | None = None
         self.duration: int = 0
         self.current_time: float = 0.0
-        self.is_playing: bool = False
-        self.is_buffering: bool = False
+        self.state: PlayerState = PlayerState.IDLE
         self.on_track_end = on_track_end
 
-        self._vlc_instance = vlc.Instance("--no-video --quiet --drop-late-frames")
-        self._player = self._vlc_instance.media_player_new()
+        self._state_lock = threading.Lock()
+        self._vlc_instance: Any = vlc.Instance(vlc_flags)
+        self._player: Any = self._vlc_instance.media_player_new()
 
-        self._event_manager = self._player.event_manager()
+        self._event_manager: Any = self._player.event_manager()
         self._event_manager.event_attach(
-            vlc.EventType.MediaPlayerEndReached, self._vlc_end_callback
+            vlc.EventType.MediaPlayerEndReached,  # type: ignore[attr-defined]
+            self._vlc_end_callback,
         )
 
         self._monitor_thread: threading.Thread | None = None
@@ -37,9 +50,9 @@ class TidalPlayer:
         self.stop()
         self.current_track_name = name
         self.duration = duration
-        self.current_time = 0.0
-        self.is_playing = False
-        self.is_buffering = True
+        with self._state_lock:
+            self.current_time = 0.0
+            self.state = PlayerState.BUFFERING
 
         self._stop_event.clear()
 
@@ -56,26 +69,29 @@ class TidalPlayer:
     def _monitor_worker(self) -> None:
         try:
             while not self._stop_event.is_set():
-                state = self._player.get_state()
+                vlc_state = self._player.get_state()  # VLC call outside lock
 
-                if state == vlc.State.Playing:
-                    self.is_buffering = False
-                    self.is_playing = True
-                elif state == vlc.State.Paused:
-                    self.is_playing = False
-                    self.is_buffering = False
-                elif state in (vlc.State.Ended, vlc.State.Error, vlc.State.Stopped):
-                    self.is_playing = False
-                    self.is_buffering = False
-                    break
-                elif state == vlc.State.Buffering:
-                    self.is_buffering = True
-                    self.is_playing = False
+                with self._state_lock:
+                    if vlc_state == vlc.State.Playing:  # type: ignore[attr-defined]
+                        self.state = PlayerState.PLAYING
+                    elif vlc_state == vlc.State.Paused:  # type: ignore[attr-defined]
+                        self.state = PlayerState.PAUSED
+                    elif vlc_state in (  # type: ignore[attr-defined]
+                        vlc.State.Ended,  # type: ignore[attr-defined]
+                        vlc.State.Error,  # type: ignore[attr-defined]
+                        vlc.State.Stopped,  # type: ignore[attr-defined]
+                    ):
+                        self.state = PlayerState.IDLE
+                        break
+                    elif vlc_state == vlc.State.Buffering:  # type: ignore[attr-defined]
+                        self.state = PlayerState.BUFFERING
+                    is_playing = self.state == PlayerState.PLAYING
 
-                if self.is_playing:
-                    ms_time = self._player.get_time()
+                if is_playing:
+                    ms_time = self._player.get_time()  # VLC call outside lock
                     if ms_time > 0:
-                        self.current_time = ms_time / 1000.0
+                        with self._state_lock:
+                            self.current_time = ms_time / 1000.0
 
                 time.sleep(0.25)
         except Exception as e:
@@ -85,12 +101,14 @@ class TidalPlayer:
         if not self.current_track_name:
             return
 
-        if self.is_playing:
+        with self._state_lock:
+            is_playing = self.state == PlayerState.PLAYING
+
+        # VLC call outside lock to avoid blocking monitor thread
+        if is_playing:
             self._player.pause()
-            self.is_playing = False
         else:
             self._player.play()
-            self.is_playing = True
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -99,7 +117,7 @@ class TidalPlayer:
         if self._monitor_thread and self._monitor_thread.is_alive():
             self._monitor_thread.join(timeout=1.0)
 
-        self.is_playing = False
-        self.is_buffering = False
+        with self._state_lock:
+            self.state = PlayerState.IDLE
+            self.current_time = 0.0
         self.current_track_name = None
-        self.current_time = 0.0

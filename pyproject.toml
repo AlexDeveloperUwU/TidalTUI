@@ -5,9 +5,9 @@ description = "Tidal Terminal APP for a lightweight experience!"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "python-vlc>=3.0.21203",
-    "textual>=8.2.3",
-    "tidalapi>=0.8.11",
+    "python-vlc>=3.0.21203,<4",
+    "textual>=8.2.3,<9",
+    "tidalapi>=0.8.11,<1",
 ]
 
 [dependency-groups]

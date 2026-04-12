@@ -1,13 +1,13 @@
-/* Nord Theme Purist Palette */
+
 Screen {
     background: #2e3440;
     color: #d8dee9;
 }
 
+
 * {
     scrollbar-size: 0 0;
     scrollbar-visibility: hidden;
-    border: none;
 }
 
 #root-container {
@@ -139,18 +139,25 @@ HelpScreen {
 #help-dialog {
     width: 60;
     height: auto;
-    background: #2e3440;
-    border: solid #434c5e;
-    border-title-color: #81a1c1;
+    background: #3b4252;
+    border: tall #88c0d0;
     padding: 1 2;
+}
+
+.help-title {
+    color: #eceff4;
+    text-style: bold;
+    width: 100%;
+    text-align: center;
+    padding-bottom: 1;
+    border-bottom: solid #4c566a;
 }
 
 .help-section-title {
     color: #88c0d0;
     text-style: bold;
     margin-top: 1;
-    width: 100%;
-    text-align: center;
+    margin-bottom: 1;
 }
 
 .help-row {
@@ -159,9 +166,11 @@ HelpScreen {
 }
 
 .help-key {
-    width: 16;
+    width: 12;
     color: #ebcb8b;
     text-style: bold;
+    text-align: right;
+    margin-right: 2;
 }
 
 .help-desc {
@@ -170,7 +179,7 @@ HelpScreen {
 }
 
 #help-close-hint {
-    margin-top: 1;
+    margin-top: 2;
     color: #4c566a;
     text-align: center;
     width: 100%;

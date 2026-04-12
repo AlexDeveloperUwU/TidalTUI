@@ -1,4 +1,5 @@
 import logging
+import logging.handlers
 import os
 from pathlib import Path
 from typing import ClassVar, override
@@ -7,6 +8,7 @@ from textual import events, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Container
+from textual.css.query import NoMatches
 from textual.timer import Timer
 from textual.widgets import Label
 
@@ -16,15 +18,21 @@ from terminal_ui.mainui import HelpScreen, MainContainer
 from tidal_api.music import TidalDataProvider
 from tidal_api.session import TidalSessionManager
 
-APP_DATA_DIR = Path("app_data")
+APP_DATA_DIR = Path(os.environ.get("TIDALTUI_DATA_DIR", "app_data"))
 APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-logging.basicConfig(
-    filename=APP_DATA_DIR / "tidaltui.log",
-    filemode="a",
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    level=logging.INFO,
+_log_level_str = os.environ.get("TIDALTUI_LOG_LEVEL", "INFO").upper()
+_log_level = getattr(logging, _log_level_str, logging.INFO)
+_log_handler = logging.handlers.RotatingFileHandler(
+    APP_DATA_DIR / "tidaltui.log",
+    maxBytes=5 * 1024 * 1024,
+    backupCount=3,
+    encoding="utf-8",
 )
+_log_handler.setFormatter(
+    logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+)
+logging.basicConfig(handlers=[_log_handler], level=_log_level)
 
 logger = logging.getLogger(__name__)
 SESSION_FILE = APP_DATA_DIR / "tidal_session.json"
@@ -33,7 +41,7 @@ SESSION_FILE = APP_DATA_DIR / "tidal_session.json"
 class TidalTuiApp(App[None]):
     TITLE = "Tidal TUI"
     ENABLE_COMMAND_PALETTE: ClassVar[bool] = False
-    CSS_PATH: ClassVar[list[str]] = [
+    CSS_PATH: ClassVar[list[str]] = [  # type: ignore[assignment]
         "ui_css/main_ui.tcss",
         "ui_css/login_ui.tcss",
     ]
@@ -52,7 +60,7 @@ class TidalTuiApp(App[None]):
         super().__init__()
         self.is_first_run = not os.path.exists(SESSION_FILE)
         self.session_manager = TidalSessionManager(SESSION_FILE)
-        self.data_provider = TidalDataProvider(self.session_manager)
+        self.data_provider = TidalDataProvider(self.session_manager, APP_DATA_DIR)
         self.player = TidalPlayer(on_track_end=self.handle_track_end)
         self._notify_timer = None
 
@@ -78,8 +86,8 @@ class TidalTuiApp(App[None]):
             status_label.update(f"[{color}]{text}[/]")
             status_label.display = True
             shortcuts.display = False
-        except Exception:
-            pass
+        except NoMatches:
+            pass  # widget not yet mounted
 
         if self._notify_timer is not None:
             self._notify_timer.stop()
@@ -88,8 +96,8 @@ class TidalTuiApp(App[None]):
             try:
                 self.query_one("#status-text", Label).display = False
                 self.query_one("#shortcuts-text", Label).display = True
-            except Exception:
-                pass
+            except NoMatches:
+                pass  # widget not yet mounted
 
         self._notify_timer = self.set_timer(3.0, clear_status)
 
@@ -149,8 +157,15 @@ class TidalTuiApp(App[None]):
             self.show_status("Login failed.", is_error=True)
             self.exit(return_code=1)
 
-    def action_quit(self) -> None:
+    def action_quit(self) -> None:  # type: ignore[override]
         self.player.stop()
+
+        try:
+            temp_file = APP_DATA_DIR / "temp_track.m4a"
+            temp_file.unlink(missing_ok=True)
+        except Exception as e:
+            logger.error(f"Failed to delete temp audio file: {e}")
+
         self.exit()
 
 

@@ -4,15 +4,13 @@ import logging
 import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from tidalapi.types import ItemOrder, OrderDirection
 
 from tidal_api.session import TidalSessionManager
 
 logger = logging.getLogger(__name__)
-
-CACHE_FILE = Path("app_data/music_cache.json")
 
 
 @dataclass
@@ -33,24 +31,46 @@ class CachedPlaylist:
     updated_ts: float
 
 
+def _track_to_cached(t: Any) -> CachedTrack:
+    return CachedTrack(
+        id=int(getattr(t, "id", 0)),
+        name=str(getattr(t, "name", "")),
+        artist_name=str(getattr(getattr(t, "artist", None), "name", "")),
+        duration=int(getattr(t, "duration", 0)),
+    )
+
+
 class TidalDataProvider:
     session_manager: TidalSessionManager
     _favorites: list[CachedTrack] | None
     _playlists: list[CachedPlaylist] | None
     _playlist_tracks: dict[str, list[CachedTrack]]
 
-    def __init__(self, session_manager: TidalSessionManager) -> None:
+    def __init__(
+        self,
+        session_manager: TidalSessionManager,
+        data_dir: Path | None = None,
+    ) -> None:
         self.session_manager = session_manager
         self._favorites = None
         self._playlists = None
         self._playlist_tracks = {}
+        self._cache_file = (data_dir or Path("app_data")) / "music_cache.json"
         self._load_cache_from_disk()
+
+    @property
+    def playlists_cached(self) -> bool:
+        return self._playlists is not None
+
+    @property
+    def favorites_cached(self) -> bool:
+        return self._favorites is not None
 
     def _load_cache_from_disk(self) -> None:
         try:
-            if not CACHE_FILE.exists():
+            if not self._cache_file.exists():
                 return
-            with open(CACHE_FILE, "r", encoding="utf-8") as f:
+            with open(self._cache_file, "r", encoding="utf-8") as f:
                 raw: dict[str, Any] = json.load(f)
 
             if "favorite_tracks" in raw:
@@ -76,8 +96,8 @@ class TidalDataProvider:
                 raw["user_playlists"] = [asdict(p) for p in self._playlists]
             for pid, tracks in self._playlist_tracks.items():
                 raw[f"playlist_tracks_{pid}"] = [asdict(t) for t in tracks]
-            CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
-            with open(CACHE_FILE, "w", encoding="utf-8") as f:
+            self._cache_file.parent.mkdir(parents=True, exist_ok=True)
+            with open(self._cache_file, "w", encoding="utf-8") as f:
                 json.dump(raw, f)
         except Exception as e:
             logger.error(f"Failed to save disk cache: {e}")
@@ -98,15 +118,7 @@ class TidalDataProvider:
                 order_direction=OrderDirection.Descending,
             )
         )
-        result: list[CachedTrack] = [
-            CachedTrack(
-                id=int(getattr(t, "id", 0)),
-                name=str(getattr(t, "name", "")),
-                artist_name=str(getattr(getattr(t, "artist", None), "name", "")),
-                duration=int(getattr(t, "duration", 0)),
-            )
-            for t in raw
-        ]
+        result = [_track_to_cached(t) for t in raw]
         self._favorites = result
         self._save_cache_to_disk()
         return result
@@ -144,15 +156,7 @@ class TidalDataProvider:
                 order_direction=OrderDirection.Descending,
             )
         )
-        result: list[CachedTrack] = [
-            CachedTrack(
-                id=int(getattr(t, "id", 0)),
-                name=str(getattr(t, "name", "")),
-                artist_name=str(getattr(getattr(t, "artist", None), "name", "")),
-                duration=int(getattr(t, "duration", 0)),
-            )
-            for t in raw
-        ]
+        result = [_track_to_cached(t) for t in raw]
         self._playlist_tracks[playlist_id] = result
         self._save_cache_to_disk()
         return result
@@ -218,17 +222,17 @@ class TidalDataProvider:
     def get_track_stream_url(self, track_id: int) -> str | None:
         try:
             session = self.session_manager.get_session()
-            track = session.track(track_id)
+            track = session.track(track_id)  # type: ignore[arg-type]
 
             get_url_func = getattr(track, "get_url", None)
             if callable(get_url_func):
-                url = get_url_func()
+                url = cast(str | None, get_url_func())
                 if url:
                     return url
 
             get_stream_func = getattr(track, "get_stream_url", None)
             if callable(get_stream_func):
-                url = get_stream_func()
+                url = cast(str | None, get_stream_func())
                 if url:
                     return url
 
