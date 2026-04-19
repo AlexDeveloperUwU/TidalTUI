@@ -245,10 +245,6 @@ TIDALTUI_LOG_LEVEL=DEBUG uv run python main.py
 
 Logs are written to `app_data/tidaltui.log` (rotates at 5MB, keeps 3 backups).
 
-## License
-
-[Specify your license here, e.g., MIT, GPL, etc.]
-
 ## Credits
 
 - [Tidal API](https://github.com/arnesonghosting/tidalapi) — Python client for Tidal
