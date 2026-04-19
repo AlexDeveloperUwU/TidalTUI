@@ -47,7 +47,7 @@ class TrackCache:
 
             for key, items in raw.items():
                 if str(key).startswith("playlist_tracks_"):
-                    pid = str(key)[len("playlist_tracks_"):]
+                    pid = str(key)[len("playlist_tracks_") :]
                     if isinstance(items, list):
                         self.playlist_tracks[pid] = [CachedTrack(**t) for t in items]
 

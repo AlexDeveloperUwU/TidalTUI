@@ -6,6 +6,12 @@ from typing import Any, Callable
 
 import vlc
 
+from audio_api.win32_devices import enumerate_audio_endpoints
+
+# Alias typed as Any so attribute access on vlc enums is unchecked by pyright.
+# python-vlc ships incomplete stubs (State, EventType members are missing).
+_vlc: Any = vlc
+
 logger = logging.getLogger(__name__)
 
 
@@ -34,14 +40,14 @@ class TidalPlayer:
 
         self._event_manager: Any = self._player.event_manager()
         self._event_manager.event_attach(
-            vlc.EventType.MediaPlayerEndReached,  # type: ignore[attr-defined]
+            _vlc.EventType.MediaPlayerEndReached,
             self._vlc_end_callback,
         )
 
         self._monitor_thread: threading.Thread | None = None
         self._stop_event = threading.Event()
 
-    def _vlc_end_callback(self, event: vlc.Event) -> None:
+    def _vlc_end_callback(self, event: Any) -> None:
         logger.info("VLC Event: MediaPlayerEndReached triggered.")
         if self.on_track_end:
             threading.Thread(target=self.on_track_end, daemon=True).start()
@@ -72,18 +78,18 @@ class TidalPlayer:
                 vlc_state = self._player.get_state()  # VLC call outside lock
 
                 with self._state_lock:
-                    if vlc_state == vlc.State.Playing:  # type: ignore[attr-defined]
+                    if vlc_state == _vlc.State.Playing:
                         self.state = PlayerState.PLAYING
-                    elif vlc_state == vlc.State.Paused:  # type: ignore[attr-defined]
+                    elif vlc_state == _vlc.State.Paused:
                         self.state = PlayerState.PAUSED
-                    elif vlc_state in (  # type: ignore[attr-defined]
-                        vlc.State.Ended,  # type: ignore[attr-defined]
-                        vlc.State.Error,  # type: ignore[attr-defined]
-                        vlc.State.Stopped,  # type: ignore[attr-defined]
+                    elif vlc_state in (
+                        _vlc.State.Ended,
+                        _vlc.State.Error,
+                        _vlc.State.Stopped,
                     ):
                         self.state = PlayerState.IDLE
                         break
-                    elif vlc_state == vlc.State.Buffering:  # type: ignore[attr-defined]
+                    elif vlc_state == _vlc.State.Buffering:
                         self.state = PlayerState.BUFFERING
                     is_playing = self.state == PlayerState.PLAYING
 
@@ -119,6 +125,24 @@ class TidalPlayer:
         self._player.audio_set_volume(  # type: ignore[attr-defined]
             max(0, min(100, volume))
         )
+
+    def get_audio_devices(self) -> list[tuple[str, str]]:
+        """Return [(device_id, label), ...].
+
+        Uses the Windows MMDevice COM API directly — avoids VLC's broken
+        device enumeration which hangs or segfaults on many systems.
+        Falls back to just 'System Default' on non-Windows or on error.
+        """
+        devices = enumerate_audio_endpoints()
+        return [("", "System Default")] + devices
+
+    def set_audio_device(self, device_id: str | None) -> None:
+        """Set the audio output device. None or '' selects the system default."""
+        try:
+            self._player.audio_output_device_set(None, device_id or None)  # type: ignore[attr-defined]
+            logger.info(f"Audio device set: {device_id!r}")
+        except Exception as e:
+            logger.warning(f"Failed to set audio device: {e}")
 
     def stop(self) -> None:
         self._stop_event.set()

@@ -151,6 +151,28 @@ HelpScreen {
     padding: 0 1;
 }
 
+DeviceScreen {
+    align: center middle;
+    background: #2e3440 70%;
+}
+
+#device-dialog {
+    width: 60;
+    height: auto;
+    max-height: 70%;
+    background: #3b4252;
+    border: tall #88c0d0;
+    padding: 0 1;
+}
+
+#device-list {
+    height: auto;
+    max-height: 20;
+    background: transparent;
+    border: none;
+    padding: 0;
+}
+
 .help-category {
     width: 100%;
     color: #88c0d0;

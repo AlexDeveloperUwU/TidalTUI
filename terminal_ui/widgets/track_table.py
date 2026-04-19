@@ -8,7 +8,12 @@ from textual.markup import escape
 from textual.widgets import DataTable
 
 from tidal_api.models import CachedTrack
-from terminal_ui.utils import _TRACK_ARTIST_MAX, _TRACK_TITLE_MAX, format_duration, trunc
+from terminal_ui.utils import (
+    _TRACK_ARTIST_MAX,
+    _TRACK_TITLE_MAX,
+    format_duration,
+    trunc,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +33,7 @@ class TrackTable(Vertical):
         table = self.query_one("#main-table", DataTable)
         table.cursor_type = "row"
         table.zebra_stripes = False
-        table.show_horizontal_lines = True  # type: ignore[attr-defined]
+        table.show_horizontal_lines = True  # type: ignore[attr-defined]  # pyright: ignore[reportAttributeAccessIssue]
 
     def set_loading(self, loading: bool) -> None:
         try:
@@ -74,7 +79,9 @@ class TrackTable(Vertical):
             artist_display = trunc(track.artist_name, _TRACK_ARTIST_MAX)
             duration_display = format_duration(track.duration)
 
-            max_title_len = max(max_title_len, len(title_display) + 2)  # +2 for "▶ " prefix
+            max_title_len = max(
+                max_title_len, len(title_display) + 2
+            )  # +2 for "▶ " prefix
             max_artist_len = max(max_artist_len, len(artist_display))
             max_duration_len = max(max_duration_len, len(duration_display))
 

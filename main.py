@@ -43,7 +43,7 @@ SESSION_FILE = APP_DATA_DIR / "tidal_session.json"
 class TidalTuiApp(App[None]):
     TITLE = "Tidal TUI"
     ENABLE_COMMAND_PALETTE: ClassVar[bool] = False
-    CSS_PATH: ClassVar[list[str]] = [  # type: ignore[assignment]
+    CSS_PATH: ClassVar[list[str]] = [  # type: ignore[assignment]  # pyright: ignore[reportIncompatibleVariableOverride]
         "ui_css/main_ui.tcss",
         "ui_css/login_ui.tcss",
     ]
@@ -172,7 +172,7 @@ class TidalTuiApp(App[None]):
             self.show_status("Login failed.", is_error=True)
             self.exit(return_code=1)
 
-    def action_quit(self) -> None:  # type: ignore[override]
+    async def action_quit(self) -> None:
         self.player.stop()
 
         try:

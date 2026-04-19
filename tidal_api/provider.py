@@ -166,7 +166,7 @@ class TidalDataProvider:
     def get_track_stream_url(self, track_id: int) -> str | None:
         try:
             session = self.session_manager.get_session()
-            track = session.track(track_id)  # type: ignore[arg-type]
+            track = session.track(track_id)  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
 
             get_url_func = getattr(track, "get_url", None)
             if callable(get_url_func):

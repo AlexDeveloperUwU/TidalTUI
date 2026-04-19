@@ -14,7 +14,7 @@ from pathlib import Path
 
 from tidal_api.models import CachedTrack
 from tidal_api.provider import TidalDataProvider
-from terminal_ui.modals import HelpScreen
+from terminal_ui.modals import DeviceScreen, HelpScreen
 from terminal_ui.protocols import AppWithExtended
 from terminal_ui.user_settings import UserSettings
 from terminal_ui.utils import _TRACK_TITLE_MAX, normalize_text, trunc
@@ -37,6 +37,7 @@ class MainContainer(Container):
         Binding("a", "toggle_shuffle", "Shuffle"),
         Binding("u", "volume_up", "Vol+"),
         Binding("d", "volume_down", "Vol-"),
+        Binding("o", "show_device_picker", "Output Device"),
         Binding("?", "show_help", "Help"),
     ]
 
@@ -58,7 +59,9 @@ class MainContainer(Container):
         super().__init__(id=id)
         self.data_provider = data_provider
         self._settings_file = settings_file
-        self._settings = UserSettings.load(settings_file) if settings_file else UserSettings()
+        self._settings = (
+            UserSettings.load(settings_file) if settings_file else UserSettings()
+        )
 
         self.active_menu_selection = "fav"
         self.current_playlist_id = None
@@ -116,8 +119,10 @@ class MainContainer(Container):
         return f"[#b48ead]Tidal TUI[/]{user_part} > [#81a1c1]{section}[/]"
 
     def on_mount(self) -> None:
-        # Restore persisted volume
+        # Restore persisted volume and output device
         self._app.player.set_volume(self._settings.volume)
+        if self._settings.output_device:
+            self._app.player.set_audio_device(self._settings.output_device)
         # Resolve username (may be None until session is validated)
         self._username = self.data_provider.get_username()
         self.query_one("#table-wrapper").border_title = self._breadcrumb("My Favorites")
@@ -158,7 +163,9 @@ class MainContainer(Container):
         if option_id == "fav":
             self.active_menu_selection = "fav"
             self.current_playlist_id = None
-            self.query_one("#table-wrapper").border_title = self._breadcrumb("My Favorites")
+            self.query_one("#table-wrapper").border_title = self._breadcrumb(
+                "My Favorites"
+            )
             self.load_favorites()
         elif option_id.startswith("pl_"):
             self.active_menu_selection = "playlist"
@@ -172,7 +179,9 @@ class MainContainer(Container):
                         break
 
             clean_breadcrumb = escape(normalize_text(pl_name))
-            self.query_one("#table-wrapper").border_title = self._breadcrumb(clean_breadcrumb)
+            self.query_one("#table-wrapper").border_title = self._breadcrumb(
+                clean_breadcrumb
+            )
             self.load_playlist_tracks(self.current_playlist_id)
 
         self.query_one("#main-table").focus()
@@ -292,6 +301,32 @@ class MainContainer(Container):
 
     def action_show_help(self) -> None:
         self.app.push_screen(HelpScreen())
+
+    def action_show_device_picker(self) -> None:
+        self._app.show_status("Loading devices...")
+        self._fetch_and_show_device_picker()
+
+    @work(thread=True)
+    def _fetch_and_show_device_picker(self) -> None:
+        devices = self._app.player.get_audio_devices()
+        current = self._settings.output_device or ""
+
+        def on_device_selected(device_id: str | None) -> None:
+            if device_id is None:
+                return
+            self._app.player.set_audio_device(device_id or None)
+            self._settings.output_device = device_id or None
+            self._save_settings()
+            label = "System Default" if not device_id else device_id
+            for did, desc in devices:
+                if did == device_id:
+                    label = desc
+                    break
+            self._app.show_status(f"Output: {label} (next track)")
+
+        self.app.call_from_thread(
+            self.app.push_screen, DeviceScreen(devices, current), on_device_selected
+        )
 
     def action_toggle_playback(self) -> None:
         player = self._app.player

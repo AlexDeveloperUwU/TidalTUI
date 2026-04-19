@@ -1,10 +1,11 @@
 from typing import override
 
-from textual import events
+from textual import events, on
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Label
+from textual.widgets import Label, OptionList
+from textual.widgets.option_list import Option
 
 _HELP: list[tuple[str, str | None]] = [
     ("Playback", None),
@@ -13,6 +14,7 @@ _HELP: list[tuple[str, str | None]] = [
     ("P", "Previous track"),
     ("A", "Toggle shuffle"),
     ("U / D", "Volume +5% / -5%"),
+    ("O", "Output device"),
     ("Library", None),
     ("ENTER", "Select playlist / play"),
     ("S", "Toggle sort order"),
@@ -43,3 +45,45 @@ class HelpScreen(ModalScreen[None]):
         event.stop()
         event.prevent_default()
         self.dismiss()
+
+
+_DEVICE_ID_PREFIX = "dev__"
+
+
+class DeviceScreen(ModalScreen[str | None]):
+    """Modal for picking an audio output device. Dismisses with device_id or None."""
+
+    def __init__(self, devices: list[tuple[str, str]], current: str | None) -> None:
+        super().__init__()
+        self._devices = devices
+        self._current = current or ""
+
+    @override
+    def compose(self) -> ComposeResult:
+        options = [
+            Option(label, id=f"{_DEVICE_ID_PREFIX}{dev_id}")
+            for dev_id, label in self._devices
+        ]
+        with Vertical(id="device-dialog"):
+            yield OptionList(*options, id="device-list")
+
+    def on_mount(self) -> None:
+        self.query_one(
+            "#device-dialog"
+        ).border_title = "Output Device  ·  Enter to select  ·  Esc to cancel"
+        ol = self.query_one("#device-list", OptionList)
+        for i, (dev_id, _) in enumerate(self._devices):
+            if dev_id == self._current:
+                ol.highlighted = i
+                break
+
+    @on(OptionList.OptionSelected, "#device-list")
+    def handle_selection(self, event: OptionList.OptionSelected) -> None:
+        raw_id = str(event.option.id or "")
+        dev_id = raw_id[len(_DEVICE_ID_PREFIX) :]
+        self.dismiss(dev_id)
+
+    def on_key(self, event: events.Key) -> None:
+        if event.key == "escape":
+            event.stop()
+            self.dismiss(None)
