@@ -3,7 +3,7 @@ import logging
 from dataclasses import asdict
 from pathlib import Path
 
-from tidal_api.models import CachedPlaylist, CachedTrack
+from tidal_api.models import CachedArtist, CachedPlaylist, CachedTrack
 
 logger = logging.getLogger(__name__)
 
@@ -12,12 +12,16 @@ class TrackCache:
     favorites: list[CachedTrack] | None
     playlists: list[CachedPlaylist] | None
     playlist_tracks: dict[str, list[CachedTrack]]
+    followed_artists: list[CachedArtist] | None
+    artist_tracks: dict[int, list[CachedTrack]]
 
     def __init__(self, cache_file: Path) -> None:
         self._cache_file = cache_file
         self.favorites = None
         self.playlists = None
         self.playlist_tracks = {}
+        self.followed_artists = None
+        self.artist_tracks = {}
         self.load()
 
     @property
@@ -27,6 +31,10 @@ class TrackCache:
     @property
     def playlists_cached(self) -> bool:
         return self.playlists is not None
+
+    @property
+    def artists_cached(self) -> bool:
+        return self.followed_artists is not None
 
     def load(self) -> None:
         try:
@@ -45,11 +53,20 @@ class TrackCache:
                 if isinstance(pl_raw, list):
                     self.playlists = [CachedPlaylist(**p) for p in pl_raw]
 
+            if "followed_artists" in raw:
+                ar_raw = raw["followed_artists"]
+                if isinstance(ar_raw, list):
+                    self.followed_artists = [CachedArtist(**a) for a in ar_raw]
+
             for key, items in raw.items():
                 if str(key).startswith("playlist_tracks_"):
                     pid = str(key)[len("playlist_tracks_") :]
                     if isinstance(items, list):
                         self.playlist_tracks[pid] = [CachedTrack(**t) for t in items]
+                elif str(key).startswith("artist_tracks_"):
+                    aid = int(str(key)[len("artist_tracks_") :])
+                    if isinstance(items, list):
+                        self.artist_tracks[aid] = [CachedTrack(**t) for t in items]
 
         except Exception as e:
             logger.error(f"Failed to load disk cache: {e}")
@@ -63,6 +80,10 @@ class TrackCache:
                 raw["user_playlists"] = [asdict(p) for p in self.playlists]
             for pid, tracks in self.playlist_tracks.items():
                 raw[f"playlist_tracks_{pid}"] = [asdict(t) for t in tracks]
+            if self.followed_artists is not None:
+                raw["followed_artists"] = [asdict(a) for a in self.followed_artists]
+            for aid, tracks in self.artist_tracks.items():
+                raw[f"artist_tracks_{aid}"] = [asdict(t) for t in tracks]
             self._cache_file.parent.mkdir(parents=True, exist_ok=True)
             with open(self._cache_file, "w", encoding="utf-8") as f:
                 json.dump(raw, f)

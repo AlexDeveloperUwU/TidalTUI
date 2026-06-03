@@ -1,0 +1,32 @@
+# Changelog
+
+All notable changes to TidalTUI are documented here.
+
+## [0.2.0] - 2026-06-03
+
+### Added
+- **Artists sidebar** — Library column is now split into two panels: *Library* (favorites + playlists) and *Artists* (followed artists from your Tidal account)
+- **Artist track view** — Selecting an artist loads their top tracks into the track table
+- **`A` shortcut** — Focus the Artists panel; auto-selects and loads the first artist if none was previously selected
+- `CachedArtist` model and full disk-cache support for followed artists and their top tracks
+
+### Changed
+- **Shuffle shortcut** moved from `A` to `R` (mnemonic: *random*)
+
+## [0.1.0] - Initial release
+
+### Added
+- **OAuth login** — Browser-based authentication via tidalapi; session token cached locally for instant re-launch
+- **Favorites & playlists** — Load your liked tracks and user playlists from the library sidebar
+- **Local disk cache** — Tracks, playlists, and settings persist in `app_data/` so the UI loads instantly on repeat launches; background sync keeps it fresh
+- **Track table** — Scrollable track list showing title, artist, and duration with a playing-track marker
+- **Playback** — Play, pause, next, previous via python-vlc; stream URL resolved on demand
+- **Shuffle mode** — Randomizes next-track selection across the current list; persisted across sessions
+- **Volume control** — Adjust in 5% steps; level saved to user settings
+- **Audio device selection** *(Windows)* — Pick any active audio endpoint from an in-app modal; choice remembered across sessions
+- **Sort order toggle** — Switch between newest-first and oldest-first for favorites and playlists
+- **Username breadcrumb** — Displays your Tidal username in the track table header
+- **Help modal** — `?` opens a keybindings reference overlay
+- **Persistent user settings** — Volume, sort order, shuffle state, and output device saved to `app_data/user_settings.json`
+- **Status bar** — Bottom footer shows current track, playback state, volume, and transient status messages
+- **Keyboard-driven navigation** — `L` / `T` to switch focus between sidebar and table; `Ctrl+L` to toggle sidebar visibility

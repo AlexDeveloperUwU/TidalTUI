@@ -17,3 +17,9 @@ class CachedPlaylist:
     duration: int
     created_ts: float
     updated_ts: float
+
+
+@dataclass
+class CachedArtist:
+    id: int
+    name: str

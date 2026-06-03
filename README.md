@@ -5,6 +5,7 @@ A lightweight terminal UI for [Tidal](https://www.tidal.com/) music streaming, b
 ## Features
 
 - **Fast library browsing** — Instantly load your favorite tracks and playlists with local caching
+- **Followed artists** — Browse artists you follow and play their top tracks directly
 - **Playback control** — Play, pause, skip, and control volume from the keyboard
 - **Shuffle mode** — Randomize track order for mixed listening
 - **Audio device selection** — Route playback to different speakers, headphones, or virtual audio devices (Windows)
@@ -43,6 +44,7 @@ On first launch, you'll be directed to authenticate with Tidal via a browser OAu
 | Key       | Action                          |
 |-----------|---------------------------------|
 | `L`       | Focus library sidebar           |
+| `A`       | Focus artists sidebar           |
 | `T`       | Focus tracks table              |
 | `Ctrl+L`  | Toggle sidebar visibility       |
 
@@ -53,7 +55,7 @@ On first launch, you'll be directed to authenticate with Tidal via a browser OAu
 | `Space`   | Play / Pause                    |
 | `N`       | Next track                      |
 | `P`       | Previous track                  |
-| `A`       | Toggle shuffle mode             |
+| `R`       | Toggle shuffle mode             |
 
 ### Volume & Output
 
@@ -87,14 +89,15 @@ On first launch, you'll be directed to authenticate with Tidal via a browser OAu
 
 ### Basic Workflow
 
-1. **Press `L`** to focus the library sidebar
-2. **Navigate** with arrow keys or Vim keys (j/k) to select playlists
-3. **Press `Enter`** or **`T`** to open a playlist and focus the tracks table
-4. **Navigate tracks** with arrow keys; **press `Enter`** to start playback
-5. **Press `Space`** to pause, **`N`** for next, **`P`** for previous
-6. **Press `U`/`D`** to adjust volume
-7. **Press `A`** to toggle shuffle mode (plays random tracks from the current playlist)
-8. **Press `?`** anytime to see all keybindings
+1. **Press `L`** to focus the library sidebar (favorites + playlists)
+2. **Press `A`** to focus the artists sidebar (followed artists); the first artist auto-loads
+3. **Navigate** with arrow keys to select a playlist or artist
+4. **Press `Enter`** or **`T`** to open the selection and focus the tracks table
+5. **Navigate tracks** with arrow keys; **press `Enter`** to start playback
+6. **Press `Space`** to pause, **`N`** for next, **`P`** for previous
+7. **Press `U`/`D`** to adjust volume
+8. **Press `R`** to toggle shuffle mode (plays random tracks from the current list)
+9. **Press `?`** anytime to see all keybindings
 
 ## Audio Device Selection
 
@@ -215,7 +218,7 @@ TidalTUI/
 
 - Wait a few seconds — the app syncs your library in the background on startup
 - Check the status bar at the bottom for "Syncing library..." message
-- Press `L` and `T` repeatedly to refocus widgets
+- Press `L`, `A`, or `T` repeatedly to refocus widgets
 - Restart the app if it freezes
 
 ### Session expired

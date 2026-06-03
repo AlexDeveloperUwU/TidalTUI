@@ -8,7 +8,7 @@ from typing import Any, cast
 from tidalapi.types import ItemOrder, OrderDirection
 
 from tidal_api.cache import TrackCache
-from tidal_api.models import CachedPlaylist, CachedTrack
+from tidal_api.models import CachedArtist, CachedPlaylist, CachedTrack
 from tidal_api.session import TidalSessionManager
 
 logger = logging.getLogger(__name__)
@@ -45,6 +45,10 @@ class TidalDataProvider:
     @property
     def favorites_cached(self) -> bool:
         return self._cache.favorites_cached
+
+    @property
+    def artists_cached(self) -> bool:
+        return self._cache.artists_cached
 
     def _get_logged_in_user(self) -> Any:
         from tidalapi.user import LoggedInUser
@@ -105,10 +109,34 @@ class TidalDataProvider:
         self._cache.save()
         return result
 
+    def _fetch_and_store_followed_artists(self) -> list[CachedArtist]:
+        user = self._get_logged_in_user()
+        raw = list(user.favorites.artists_paginated())
+        result = [
+            CachedArtist(
+                id=int(getattr(a, "id", 0)),
+                name=str(getattr(a, "name", "")),
+            )
+            for a in raw
+        ]
+        self._cache.followed_artists = result
+        self._cache.save()
+        return result
+
+    def _fetch_and_store_artist_tracks(self, artist_id: int) -> list[CachedTrack]:
+        session = self.session_manager.get_session()
+        artist = session.artist(artist_id)
+        raw = list(artist.get_top_tracks())
+        result = [_track_to_cached(t) for t in raw]
+        self._cache.artist_tracks[artist_id] = result
+        self._cache.save()
+        return result
+
     def refresh_core_library(self) -> None:
         try:
             _ = self._fetch_and_store_favorites()
             _ = self._fetch_and_store_playlists()
+            _ = self._fetch_and_store_followed_artists()
         except Exception as e:
             logger.error(f"Core refresh failed: {e}")
 
@@ -122,9 +150,19 @@ class TidalDataProvider:
             except Exception as e:
                 logger.error(f"Track refresh failed for playlist {pid}: {e}")
 
+    def refresh_all_artist_tracks(self) -> None:
+        if not self._cache.followed_artists:
+            return
+        for artist in self._cache.followed_artists:
+            try:
+                _ = self._fetch_and_store_artist_tracks(artist.id)
+            except Exception as e:
+                logger.error(f"Track refresh failed for artist {artist.id}: {e}")
+
     def refresh_all_caches(self) -> None:
         self.refresh_core_library()
         self.refresh_all_playlist_tracks()
+        self.refresh_all_artist_tracks()
 
     def get_favorite_tracks(self, newest_first: bool = True) -> list[CachedTrack]:
         if self._cache.favorites is None:
@@ -142,6 +180,18 @@ class TidalDataProvider:
             reverse=newest_first,
         )
 
+    def get_followed_artists(self) -> list[CachedArtist]:
+        if self._cache.followed_artists is None:
+            self._cache.followed_artists = self._fetch_and_store_followed_artists()
+        return self._cache.followed_artists
+
+    def get_artist_tracks(self, artist_id: int) -> list[CachedTrack]:
+        if artist_id not in self._cache.artist_tracks:
+            self._cache.artist_tracks[artist_id] = self._fetch_and_store_artist_tracks(
+                artist_id
+            )
+        return self._cache.artist_tracks[artist_id]
+
     def get_playlist_tracks(
         self, playlist_id: str, newest_first: bool = True
     ) -> list[CachedTrack]:
@@ -158,6 +208,10 @@ class TidalDataProvider:
                 if t.id == track_id:
                     return t
         for tracks in self._cache.playlist_tracks.values():
+            for t in tracks:
+                if t.id == track_id:
+                    return t
+        for tracks in self._cache.artist_tracks.values():
             for t in tracks:
                 if t.id == track_id:
                     return t

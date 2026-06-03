@@ -27,18 +27,19 @@ logger = logging.getLogger(__name__)
 
 class MainContainer(Container):
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("ctrl+l", "toggle_sidebar", "Sidebar Toggle"),
-        Binding("l", "focus_sidebar", "Focus Library"),
-        Binding("t", "focus_table", "Focus Table"),
-        Binding("s", "toggle_sort", "Sort"),
-        Binding("space", "toggle_playback", "Play/Pause"),
-        Binding("n", "next_track", "Next"),
-        Binding("p", "prev_track", "Prev"),
-        Binding("a", "toggle_shuffle", "Shuffle"),
-        Binding("u", "volume_up", "Vol+"),
-        Binding("d", "volume_down", "Vol-"),
-        Binding("o", "show_device_picker", "Output Device"),
-        Binding("?", "show_help", "Help"),
+        Binding("ctrl+l", "toggle_sidebar", "Sidebar Toggle", priority=True),
+        Binding("l", "focus_sidebar", "Focus Library", priority=True),
+        Binding("a", "focus_artists", "Focus Artists", priority=True),
+        Binding("t", "focus_table", "Focus Table", priority=True),
+        Binding("s", "toggle_sort", "Sort", priority=True),
+        Binding("space", "toggle_playback", "Play/Pause", priority=True),
+        Binding("n", "next_track", "Next", priority=True),
+        Binding("p", "prev_track", "Prev", priority=True),
+        Binding("r", "toggle_shuffle", "Shuffle", priority=True),
+        Binding("u", "volume_up", "Vol+", priority=True),
+        Binding("d", "volume_down", "Vol-", priority=True),
+        Binding("o", "show_device_picker", "Output Device", priority=True),
+        Binding("?", "show_help", "Help", priority=True),
     ]
 
     data_provider: TidalDataProvider
@@ -65,6 +66,7 @@ class MainContainer(Container):
 
         self.active_menu_selection = "fav"
         self.current_playlist_id = None
+        self.current_artist_id: int | None = None
         self.newest_first = self._settings.newest_first
         self.shuffle_mode = self._settings.shuffle_mode
 
@@ -128,10 +130,9 @@ class MainContainer(Container):
         self.query_one("#table-wrapper").border_title = self._breadcrumb("My Favorites")
         self.query_one("#library-menu").focus()
 
+        sidebar = self.query_one(LibrarySidebar)
         if self.data_provider.playlists_cached:
-            self.query_one(LibrarySidebar).populate(
-                self.data_provider.get_user_playlists(self.newest_first)
-            )
+            sidebar.populate(self.data_provider.get_user_playlists(self.newest_first))
             if (
                 self.active_menu_selection == "fav"
                 and self.data_provider.favorites_cached
@@ -141,6 +142,8 @@ class MainContainer(Container):
                 self.query_one(TrackTable).populate(
                     tracks, self._get_playing_track_id()
                 )
+        if self.data_provider.artists_cached:
+            sidebar.populate_artists(self.data_provider.get_followed_artists())
 
         self.refresh_cache_and_sidebar()
         self._app.show_status("Syncing library...")
@@ -186,6 +189,32 @@ class MainContainer(Container):
 
         self.query_one("#main-table").focus()
 
+    @on(OptionList.OptionSelected, "#artists-menu")
+    def handle_artist_selection(self, event: OptionList.OptionSelected) -> None:
+        if not event.option.id:
+            return
+
+        option_id = str(event.option.id)
+        if not option_id.startswith("ar_"):
+            return
+
+        artist_id = int(option_id[3:])
+        self.active_menu_selection = "artist"
+        self.current_artist_id = artist_id
+        self.current_playlist_id = None
+
+        artist_name = "Artist"
+        for a in self.data_provider.get_followed_artists():
+            if a.id == artist_id:
+                artist_name = a.name
+                break
+
+        self.query_one("#table-wrapper").border_title = self._breadcrumb(
+            escape(normalize_text(artist_name))
+        )
+        self.load_artist_tracks(artist_id)
+        self.query_one("#main-table").focus()
+
     @on(DataTable.RowSelected, "#main-table")
     def handle_row_selection(self, event: DataTable.RowSelected) -> None:
         row_key = str(event.row_key.value)
@@ -214,14 +243,17 @@ class MainContainer(Container):
             playlists = self.data_provider.get_user_playlists(
                 newest_first=self.newest_first
             )
-            self.app.call_from_thread(
-                self.query_one(LibrarySidebar).populate, playlists
-            )
+            artists = self.data_provider.get_followed_artists()
+            sidebar = self.query_one(LibrarySidebar)
+            self.app.call_from_thread(sidebar.populate, playlists)
+            self.app.call_from_thread(sidebar.populate_artists, artists)
 
             if self.active_menu_selection == "fav":
                 self.load_favorites()
             elif self.active_menu_selection == "playlist" and self.current_playlist_id:
                 self.load_playlist_tracks(self.current_playlist_id)
+            elif self.active_menu_selection == "artist" and self.current_artist_id:
+                self.load_artist_tracks(self.current_artist_id)
 
             self.data_provider.refresh_all_playlist_tracks()
         except Exception as e:
@@ -264,6 +296,22 @@ class MainContainer(Container):
             self.app.call_from_thread(self.query_one(TrackTable).set_loading, False)
 
     @work(thread=True)
+    def load_artist_tracks(self, artist_id: int) -> None:
+        self.app.call_from_thread(self.query_one(TrackTable).set_loading, True)
+        try:
+            tracks = self.data_provider.get_artist_tracks(artist_id)
+            self.loaded_tracks = tracks
+            self.app.call_from_thread(
+                self.query_one(TrackTable).populate,
+                tracks,
+                self._get_playing_track_id(),
+            )
+        except Exception as e:
+            logger.error(f"Error loading artist tracks: {e}")
+        finally:
+            self.app.call_from_thread(self.query_one(TrackTable).set_loading, False)
+
+    @work(thread=True)
     def load_playlist_tracks(self, playlist_id: str) -> None:
         self.app.call_from_thread(self.query_one(TrackTable).set_loading, True)
         try:
@@ -289,12 +337,38 @@ class MainContainer(Container):
             self.query_one("#main-table").focus()
 
     def action_focus_sidebar(self) -> None:
-        target_id = (
-            "fav"
-            if self.active_menu_selection == "fav"
-            else f"pl_{self.current_playlist_id}"
-        )
+        if self.active_menu_selection == "playlist" and self.current_playlist_id:
+            target_id = f"pl_{self.current_playlist_id}"
+        else:
+            target_id = "fav"
         self.query_one(LibrarySidebar).focus_option(target_id)
+
+    def action_focus_artists(self) -> None:
+        from textual.widgets.option_list import OptionDoesNotExist
+        menu = self.query_one("#artists-menu", OptionList)
+        menu.focus()
+        if self.current_artist_id:
+            try:
+                menu.highlighted = menu.get_option_index(f"ar_{self.current_artist_id}")
+            except OptionDoesNotExist:
+                pass
+        elif menu.option_count > 0:
+            menu.highlighted = 0
+            first_option = menu.get_option_at_index(0)
+            if first_option.id and str(first_option.id).startswith("ar_"):
+                artist_id = int(str(first_option.id)[3:])
+                self.current_artist_id = artist_id
+                self.active_menu_selection = "artist"
+                self.current_playlist_id = None
+                artist_name = "Artist"
+                for a in self.data_provider.get_followed_artists():
+                    if a.id == artist_id:
+                        artist_name = a.name
+                        break
+                self.query_one("#table-wrapper").border_title = self._breadcrumb(
+                    escape(normalize_text(artist_name))
+                )
+                self.load_artist_tracks(artist_id)
 
     def action_focus_table(self) -> None:
         self.query_one("#main-table").focus()

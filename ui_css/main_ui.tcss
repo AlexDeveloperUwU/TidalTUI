@@ -43,9 +43,19 @@ MainContainer {
     height: 100%;
     width: auto;
     min-width: 25;
+    background: #2e3440;
+}
+
+#library-section {
+    height: 1fr;
     border: solid #434c5e;
     border-title-color: #81a1c1;
-    background: #2e3440;
+}
+
+#artists-section {
+    height: 1fr;
+    border: solid #434c5e;
+    border-title-color: #a3be8c;
 }
 
 OptionList {
