@@ -2,6 +2,11 @@
 
 All notable changes to TidalTUI are documented here.
 
+## [0.2.5] - 2026-12-09
+
+### Fixed
+- `audio_api.player` now guards the Windows-only `win32_devices` import, so it can't break module import on Linux/macOS; the device picker falls back to "System Default"
+
 ## [0.2.4] - 2026-12-09
 
 ### Changed

@@ -7,7 +7,13 @@ from typing import Any
 
 import vlc
 
-from audio_api.win32_devices import enumerate_audio_endpoints
+try:
+    from audio_api.win32_devices import enumerate_audio_endpoints
+except Exception:  # never let a Windows-only helper break import on Linux/macOS
+
+    def enumerate_audio_endpoints() -> list[tuple[str, str]]:
+        return []
+
 
 # Alias typed as Any so attribute access on vlc enums is unchecked by pyright.
 # python-vlc ships incomplete stubs (State, EventType members are missing).
