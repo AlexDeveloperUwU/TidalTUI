@@ -2,6 +2,12 @@
 
 All notable changes to TidalTUI are documented here.
 
+## [0.2.2] - 2026-12-09
+
+### Fixed
+- Pressing `N` right as a track ends no longer skips two tracks; stale end-of-track events are now ignored via a playback generation ID
+- Rapid skips no longer let an older stream request start playing after a newer one
+
 ## [0.2.1] - 2026-12-09
 
 ### Changed

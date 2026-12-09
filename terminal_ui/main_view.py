@@ -72,6 +72,7 @@ class MainContainer(Container):
         self.loaded_tracks = []
         self.playing_tracks = []
         self.playing_index = -1
+        self._play_gen = 0
         self._username: str | None = None
 
     def _get_playing_track_id(self) -> int | None:
@@ -258,13 +259,27 @@ class MainContainer(Container):
         except Exception as e:
             logger.warning(f"Background cache refresh failed: {e}")
 
-    @work(thread=True)
     def _start_playback(self, track_id: int, name: str, duration: int) -> None:
+        """Bump the playback generation (UI thread), then start the worker."""
+        self._play_gen += 1
+        self._start_playback_worker(self._play_gen, track_id, name, duration)
+
+    def on_track_ended(self, gen: int) -> None:
+        """Auto-advance only if the track that ended is still the current one."""
+        if gen == self._play_gen:
+            self.action_next_track()
+
+    @work(thread=True)
+    def _start_playback_worker(
+        self, gen: int, track_id: int, name: str, duration: int
+    ) -> None:
         self.app.call_from_thread(self._app.show_status, "Acquiring Stream...")
 
         url = self.data_provider.get_track_stream_url(track_id)
+        if gen != self._play_gen:
+            return  # superseded by a newer playback request
         if url:
-            self._app.player.play_track(url, name, duration)
+            self._app.player.play_track(url, name, duration, gen)
             self.app.call_from_thread(
                 self.query_one(TrackTable).refresh_marker,
                 self.loaded_tracks,

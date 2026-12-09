@@ -107,13 +107,13 @@ class TidalTuiApp(App[None]):
 
         self._notify_timer = self.set_timer(3.0, clear_status)
 
-    def handle_track_end(self) -> None:
-        self.call_from_thread(self._trigger_next)
+    def handle_track_end(self, gen: int) -> None:
+        self.call_from_thread(self._trigger_next, gen)
 
-    def _trigger_next(self) -> None:
+    def _trigger_next(self, gen: int) -> None:
         try:
             main_container = self.query_one(MainContainer)
-            main_container.action_next_track()
+            main_container.on_track_ended(gen)
         except Exception as e:
             logger.error(f"Failed to auto-advance to next track: {e}")
 

@@ -26,7 +26,7 @@ class PlayerState(Enum):
 class TidalPlayer:
     def __init__(
         self,
-        on_track_end: Callable[[], None] | None = None,
+        on_track_end: Callable[[int], None] | None = None,
         vlc_flags: str = "--no-video --quiet --drop-late-frames",
     ) -> None:
         self.current_track_name: str | None = None
@@ -34,6 +34,7 @@ class TidalPlayer:
         self.current_time: float = 0.0
         self.state: PlayerState = PlayerState.IDLE
         self.on_track_end = on_track_end
+        self._track_gen = 0
 
         self._state_lock = threading.Lock()
         self._vlc_instance: Any = vlc.Instance(vlc_flags)
@@ -51,10 +52,14 @@ class TidalPlayer:
     def _vlc_end_callback(self, event: Any) -> None:
         logger.info("VLC Event: MediaPlayerEndReached triggered.")
         if self.on_track_end:
-            threading.Thread(target=self.on_track_end, daemon=True).start()
+            threading.Thread(
+                target=self.on_track_end, args=(self._track_gen,), daemon=True
+            ).start()
 
-    def play_track(self, url: str, name: str, duration: int) -> None:
+    def play_track(self, url: str, name: str, duration: int, gen: int = 0) -> None:
+        """Play a stream; `gen` is echoed to `on_track_end` so stale ends can be ignored."""
         self.stop()
+        self._track_gen = gen
         self.current_track_name = name
         self.duration = duration
         with self._state_lock:
