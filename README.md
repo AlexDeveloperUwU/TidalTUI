@@ -15,7 +15,7 @@ A lightweight terminal UI for [Tidal](https://www.tidal.com/) music streaming, b
 
 ## Prerequisites
 
-- **Python 3.14+**
+- **Python 3.12+**
 - **VLC media player** installed on your system ([download](https://www.videolan.org/vlc/))
 - **uv** package manager ([install](https://docs.astral.sh/uv/))
 - An active Tidal account (any subscription tier)

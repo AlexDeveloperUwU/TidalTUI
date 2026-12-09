@@ -2,6 +2,14 @@
 
 All notable changes to TidalTUI are documented here.
 
+## [0.2.4] - 2026-12-09
+
+### Changed
+- Minimum supported Python lowered from 3.14 to 3.12; README prerequisites and `.python-version` updated to match
+
+### Fixed
+- `UserSettings.load` return annotation is now quoted so the app imports on Python < 3.14
+
 ## [0.2.3] - 2026-12-09
 
 ### Fixed
