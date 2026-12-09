@@ -22,6 +22,12 @@ A lightweight terminal UI for [Tidal](https://www.tidal.com/) music streaming, b
 
 ## Installation
 
+### Prebuilt executables
+
+Every release on the [Releases page](../../releases) includes standalone executables for Linux, Windows and macOS (no Python or uv needed). You still need **VLC** installed. Verify downloads with `SHA256SUMS.txt`.
+
+### From source
+
 1. Clone or download the repository
 2. Install dependencies with uv:
 
