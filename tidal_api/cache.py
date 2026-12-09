@@ -1,5 +1,8 @@
 import json
 import logging
+import os
+import tempfile
+import threading
 from dataclasses import asdict
 from pathlib import Path
 
@@ -17,6 +20,7 @@ class TrackCache:
 
     def __init__(self, cache_file: Path) -> None:
         self._cache_file = cache_file
+        self._write_lock = threading.Lock()
         self.favorites = None
         self.playlists = None
         self.playlist_tracks = {}
@@ -71,6 +75,30 @@ class TrackCache:
         except Exception as e:
             logger.error(f"Failed to load disk cache: {e}")
 
+    def _write_atomic(self, raw: dict[str, object]) -> None:
+        """Write via fsynced temp file + os.replace so a crash leaves the old cache intact."""
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            dir=self._cache_file.parent,
+            suffix=".tmp",
+            delete=False,
+        ) as f:
+            tmp = Path(f.name)
+            try:
+                json.dump(raw, f)
+                f.flush()
+                os.fsync(f.fileno())
+            except BaseException:
+                f.close()
+                tmp.unlink(missing_ok=True)
+                raise
+        try:
+            os.replace(tmp, self._cache_file)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+
     def save(self) -> None:
         try:
             raw: dict[str, object] = {}
@@ -85,7 +113,7 @@ class TrackCache:
             for aid, tracks in self.artist_tracks.items():
                 raw[f"artist_tracks_{aid}"] = [asdict(t) for t in tracks]
             self._cache_file.parent.mkdir(parents=True, exist_ok=True)
-            with open(self._cache_file, "w", encoding="utf-8") as f:
-                json.dump(raw, f)
+            with self._write_lock:
+                self._write_atomic(raw)
         except Exception as e:
             logger.error(f"Failed to save disk cache: {e}")

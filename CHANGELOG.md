@@ -2,6 +2,11 @@
 
 All notable changes to TidalTUI are documented here.
 
+## [0.2.3] - 2026-12-09
+
+### Fixed
+- Disk cache (`music_cache.json`) is now written atomically (fsynced temp file + `os.replace`), so a crash mid-write can no longer leave a truncated or empty cache
+
 ## [0.2.2] - 2026-12-09
 
 ### Fixed
