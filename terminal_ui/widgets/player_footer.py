@@ -6,7 +6,6 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.css.query import NoMatches
 from textual.markup import escape
-from textual.containers import Horizontal
 from textual.widgets import Label
 
 from audio_api.player import PlayerState, TidalPlayer

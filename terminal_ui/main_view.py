@@ -1,5 +1,6 @@
 import logging
 import random
+from pathlib import Path
 from typing import ClassVar, cast, override
 
 from textual import on, work
@@ -10,10 +11,6 @@ from textual.css.query import NoMatches
 from textual.markup import escape
 from textual.widgets import DataTable, OptionList
 
-from pathlib import Path
-
-from tidal_api.models import CachedTrack
-from tidal_api.provider import TidalDataProvider
 from terminal_ui.modals import DeviceScreen, HelpScreen
 from terminal_ui.protocols import AppWithExtended
 from terminal_ui.user_settings import UserSettings
@@ -21,6 +18,8 @@ from terminal_ui.utils import _TRACK_TITLE_MAX, normalize_text, trunc
 from terminal_ui.widgets.player_footer import PlayerFooter
 from terminal_ui.widgets.sidebar import LibrarySidebar
 from terminal_ui.widgets.track_table import TrackTable
+from tidal_api.models import CachedTrack
+from tidal_api.provider import TidalDataProvider
 
 logger = logging.getLogger(__name__)
 
@@ -345,6 +344,7 @@ class MainContainer(Container):
 
     def action_focus_artists(self) -> None:
         from textual.widgets.option_list import OptionDoesNotExist
+
         menu = self.query_one("#artists-menu", OptionList)
         menu.focus()
         if self.current_artist_id:

@@ -1,3 +1,4 @@
+import contextlib
 import logging
 from typing import Any, override
 
@@ -7,13 +8,13 @@ from textual.css.query import NoMatches
 from textual.markup import escape
 from textual.widgets import DataTable
 
-from tidal_api.models import CachedTrack
 from terminal_ui.utils import (
     _TRACK_ARTIST_MAX,
     _TRACK_TITLE_MAX,
     format_duration,
     trunc,
 )
+from tidal_api.models import CachedTrack
 
 logger = logging.getLogger(__name__)
 
@@ -138,14 +139,12 @@ class TrackTable(Vertical):
             for i, track in enumerate(loaded_tracks):
                 is_playing = track.id == playing_id
                 prefix = "▶ " if is_playing else "  "
-                try:
+                with contextlib.suppress(Exception):
                     table.update_cell(
                         str(track.id),
                         self._title_col_key,
                         escape(prefix + trunc(track.name, _TRACK_TITLE_MAX)),
                     )
-                except Exception:
-                    pass
                 if is_playing:
                     playing_row = i
             if playing_row is not None:

@@ -14,7 +14,7 @@ class UserSettings:
     output_device: str | None = None
 
     @classmethod
-    def load(cls, path: Path) -> "UserSettings":
+    def load(cls, path: Path) -> UserSettings:
         try:
             if path.exists():
                 raw = json.loads(path.read_text(encoding="utf-8"))

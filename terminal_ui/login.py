@@ -1,6 +1,7 @@
 import logging
 import webbrowser
-from typing import Callable, cast, override
+from collections.abc import Callable
+from typing import cast, override
 
 from textual import on, work
 from textual.app import ComposeResult
@@ -35,14 +36,12 @@ class LoginContainer(Container):
 
     @override
     def compose(self) -> ComposeResult:
-        with Center():
-            with Middle():
-                with Vertical(id="login-dialog"):
-                    yield Label("Initializing connection...", id="login-status-label")
-                    yield Label("", id="url-label")
-                    with Horizontal(id="login-actions"):
-                        yield Button("Open Browser", id="btn-browser")
-                        yield Button("Copy Link", id="btn-copy")
+        with Center(), Middle(), Vertical(id="login-dialog"):
+            yield Label("Initializing connection...", id="login-status-label")
+            yield Label("", id="url-label")
+            with Horizontal(id="login-actions"):
+                yield Button("Open Browser", id="btn-browser")
+                yield Button("Copy Link", id="btn-copy")
 
     def on_mount(self) -> None:
         self.query_one("#login-dialog").border_title = "Authentication Required"

@@ -2,6 +2,13 @@
 
 All notable changes to TidalTUI are documented here.
 
+## [0.2.1] - 2026-12-09
+
+### Changed
+- Updated dependencies: textual 8.2.8, tidalapi 0.9.0, ruff 0.17.6 (plus transitive updates)
+- Cleaned up lint findings (import order, nested `with`/`if`, `try/except/pass`, `logger.exception`)
+- Ruff config ignores `BLE001` (blind `except`), since the TUI must survive backend failures
+
 ## [0.2.0] - 2026-06-03
 
 ### Added

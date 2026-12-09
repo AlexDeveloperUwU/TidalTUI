@@ -1,16 +1,20 @@
 [project]
 name = "tidaltui"
-version = "0.2.0"
+version = "0.2.1"
 description = "Tidal Terminal APP for a lightweight experience!"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "python-vlc>=3.0.21203,<4",
-    "textual>=8.2.3,<9",
-    "tidalapi>=0.8.11,<1",
+    "textual>=8.2.8,<9",
+    "tidalapi>=0.9.0,<1",
 ]
+
+[tool.ruff.lint]
+# The TUI must survive any backend/network/VLC failure, so blind excepts that log are intentional.
+ignore = ["BLE001"]
 
 [dependency-groups]
 dev = [
-    "ruff>=0.15.10",
+    "ruff>=0.17.6",
 ]

@@ -7,8 +7,8 @@ from textual.markup import escape
 from textual.widgets import OptionList
 from textual.widgets.option_list import Option, OptionDoesNotExist
 
-from tidal_api.models import CachedArtist, CachedPlaylist
 from terminal_ui.utils import trunc
+from tidal_api.models import CachedArtist, CachedPlaylist
 
 logger = logging.getLogger(__name__)
 

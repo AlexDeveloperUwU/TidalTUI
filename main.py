@@ -6,10 +6,10 @@ from typing import ClassVar, override
 
 from textual import events, work
 from textual.app import App, ComposeResult
-from textual.message import Message
 from textual.binding import Binding, BindingType
 from textual.containers import Container
 from textual.css.query import NoMatches
+from textual.message import Message
 from textual.timer import Timer
 from textual.widgets import Label
 

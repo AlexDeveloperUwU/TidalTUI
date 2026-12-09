@@ -262,9 +262,6 @@ class TidalDataProvider:
                                 return el.text
 
             return None
-        except Exception as e:
-            logger.error(
-                f"Failed to extract stream URL for track {track_id}: {e}",
-                exc_info=True,
-            )
+        except Exception:
+            logger.exception(f"Failed to extract stream URL for track {track_id}")
             return None

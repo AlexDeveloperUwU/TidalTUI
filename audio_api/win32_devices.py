@@ -8,6 +8,7 @@ so the IDs can be passed directly to audio_output_device_set().
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import logging
 import struct
@@ -210,12 +211,11 @@ def enumerate_audio_endpoints() -> list[tuple[str, str]]:
                         ps_ptr, ctypes.byref(_PKEY_FriendlyName), ctypes.byref(pv)
                     )
                     == 0
+                    and pv.vt == _VT_LPWSTR
+                    and pv.val
                 ):
-                    if pv.vt == _VT_LPWSTR and pv.val:
-                        try:
-                            friendly_name = ctypes.wstring_at(pv.val)
-                        except Exception:
-                            pass
+                    with contextlib.suppress(Exception):
+                        friendly_name = ctypes.wstring_at(pv.val)
 
             if ep_id:
                 results.append((ep_id, friendly_name))
