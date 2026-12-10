@@ -9,23 +9,34 @@ from textual.containers import Container, Horizontal, Vertical
 from textual.css.query import NoMatches
 from textual.markup import escape
 from textual.widgets import DataTable, OptionList
+from tidalapi.media import Quality
 
 from playback.queue import PlayQueue
 from playback.resume import ResumeState
-from terminal_ui.modals import DeviceScreen, HelpScreen
+from terminal_ui.modals import (
+    DeviceScreen,
+    HelpScreen,
+    QualityScreen,
+    SearchChoice,
+    SearchScreen,
+)
 from terminal_ui.protocols import AppWithExtended
 from terminal_ui.user_settings import UserSettings
 from terminal_ui.utils import _TRACK_TITLE_MAX, normalize_text, trunc
 from terminal_ui.widgets.player_footer import PlayerFooter
 from terminal_ui.widgets.sidebar import LibrarySidebar
 from terminal_ui.widgets.track_table import TrackTable
+from tidal_api.cover_art import CoverArtStore
+from tidal_api.errors import TidalError, TrackUnavailableError, classify
 from tidal_api.models import CachedTrack
 from tidal_api.provider import TidalDataProvider
+from tidal_api.quality import quality_from_name, short_label
 from tidal_api.stream_resolver import StreamUrlResolver
 
 logger = logging.getLogger(__name__)
 
 _SEEK_STEP_SECONDS = 5
+_MAX_AUTO_SKIPS = 5
 
 
 class MainContainer(Container):
@@ -33,7 +44,9 @@ class MainContainer(Container):
         Binding("ctrl+l", "toggle_sidebar", "Sidebar Toggle", priority=True),
         Binding("l", "focus_sidebar", "Focus Library", priority=True),
         Binding("a", "focus_artists", "Focus Artists", priority=True),
+        Binding("b", "focus_albums", "Focus Albums", priority=True),
         Binding("t", "focus_table", "Focus Table", priority=True),
+        Binding("/", "search", "Search", priority=True),
         Binding("s", "toggle_sort", "Sort", priority=True),
         Binding("space", "toggle_playback", "Play/Pause", priority=True),
         Binding("n", "next_track", "Next", priority=True),
@@ -44,6 +57,8 @@ class MainContainer(Container):
         Binding("left", "seek_back", "Seek -5s", priority=True),
         Binding("right", "seek_forward", "Seek +5s", priority=True),
         Binding("o", "show_device_picker", "Output Device", priority=True),
+        Binding("q", "show_quality_picker", "Audio Quality", priority=True),
+        Binding("ctrl+r", "refresh_library", "Refresh Library", priority=True),
         Binding("?", "show_help", "Help", priority=True),
     ]
 
@@ -59,11 +74,13 @@ class MainContainer(Container):
         data_provider: TidalDataProvider,
         settings_file: Path | None = None,
         resume_file: Path | None = None,
+        cover_dir: Path | None = None,
         id: str | None = None,
     ) -> None:
         super().__init__(id=id)
         self.data_provider = data_provider
         self._resolver = StreamUrlResolver(data_provider)
+        self._covers = CoverArtStore(cover_dir) if cover_dir else None
         self._settings_file = settings_file
         self._resume_file = resume_file
         self._settings = (
@@ -73,12 +90,15 @@ class MainContainer(Container):
         self.active_menu_selection = "fav"
         self.current_playlist_id = None
         self.current_artist_id: int | None = None
+        self.current_album_id: int | None = None
         self.newest_first = self._settings.newest_first
 
         self.queue = PlayQueue()
         self.queue.set_shuffle(self._settings.shuffle_mode)
         self.loaded_tracks = []
         self._play_gen = 0
+        self._skip_streak = 0
+        self._skipping = False
         self._username: str | None = None
 
     def _get_playing_track_id(self) -> int | None:
@@ -130,6 +150,11 @@ class MainContainer(Container):
         self._app.player.set_volume(self._settings.volume)
         if self._settings.output_device:
             self._app.player.set_audio_device(self._settings.output_device)
+        if self._settings.audio_quality:
+            self.data_provider.set_audio_quality(
+                quality_from_name(self._settings.audio_quality)
+            )
+        self._show_quality()
         # Resolve username (may be None until session is validated)
         self._username = self.data_provider.get_username()
         self.query_one("#table-wrapper").border_title = self._breadcrumb("My Favorites")
@@ -149,6 +174,8 @@ class MainContainer(Container):
                 )
         if self.data_provider.artists_cached:
             sidebar.populate_artists(self.data_provider.get_followed_artists())
+        if self.data_provider.albums_cached:
+            sidebar.populate_albums(self.data_provider.get_favorite_albums())
 
         self.refresh_cache_and_sidebar()
         self._app.show_status("Syncing library...")
@@ -239,6 +266,60 @@ class MainContainer(Container):
         self.load_artist_tracks(artist_id)
         self.query_one("#main-table").focus()
 
+    @on(OptionList.OptionSelected, "#albums-menu")
+    def handle_album_selection(self, event: OptionList.OptionSelected) -> None:
+        option_id = str(event.option.id or "")
+        if not option_id.startswith("al_"):
+            return
+
+        album_id = int(option_id[3:])
+        album_name = next(
+            (
+                a.name
+                for a in self.data_provider.get_favorite_albums()
+                if a.id == album_id
+            ),
+            "Album",
+        )
+        self._open_album(album_id, album_name)
+        self.query_one("#main-table").focus()
+
+    def _open_album(self, album_id: int, name: str) -> None:
+        self.active_menu_selection = "album"
+        self.current_album_id = album_id
+        self.query_one("#table-wrapper").border_title = self._breadcrumb(
+            escape(normalize_text(name))
+        )
+        self.load_album_tracks(album_id)
+
+    def _open_search_choice(self, choice: SearchChoice | None) -> None:
+        if choice is None:
+            return
+        label = escape(normalize_text(choice.label))
+        table_wrapper = self.query_one("#table-wrapper")
+        if choice.kind == "track":
+            self.active_menu_selection = "search"
+            table_wrapper.border_title = self._breadcrumb("Search")
+            self.loaded_tracks = choice.tracks
+            self.query_one(TrackTable).populate(choice.tracks, None)
+            track = next(t for t in choice.tracks if t.id == int(choice.id))
+            self.queue.load(choice.tracks, track.id)
+            self._play(track)
+        elif choice.kind == "artist":
+            self.active_menu_selection = "artist"
+            self.current_artist_id = int(choice.id)
+            self.current_playlist_id = None
+            table_wrapper.border_title = self._breadcrumb(label)
+            self.load_artist_tracks(self.current_artist_id)
+        elif choice.kind == "album":
+            self._open_album(int(choice.id), choice.label)
+        elif choice.kind == "playlist":
+            self.active_menu_selection = "playlist"
+            self.current_playlist_id = str(choice.id)
+            table_wrapper.border_title = self._breadcrumb(label)
+            self.load_playlist_tracks(self.current_playlist_id)
+        self.query_one("#main-table").focus()
+
     @on(DataTable.RowSelected, "#main-table")
     def handle_row_selection(self, event: DataTable.RowSelected) -> None:
         row_key = str(event.row_key.value)
@@ -253,34 +334,48 @@ class MainContainer(Container):
 
     # ── Background workers ───────────────────────────────────────────────────────
 
+    def _report_error(self, exc: BaseException) -> None:
+        """Toast a failure from a worker thread."""
+        self.app.call_from_thread(self._app.report_error, classify(exc))
+
     @work(thread=True)
-    def refresh_cache_and_sidebar(self) -> None:
+    def refresh_cache_and_sidebar(self, force: bool = False) -> None:
+        """Revalidate cache entries older than the TTL (all of them if `force`) and redraw."""
         try:
-            self.data_provider.refresh_core_library()
+            self.data_provider.refresh_core_library(force)
             playlists = self.data_provider.get_user_playlists(
                 newest_first=self.newest_first
             )
             artists = self.data_provider.get_followed_artists()
+            albums = self.data_provider.get_favorite_albums()
             sidebar = self.query_one(LibrarySidebar)
             self.app.call_from_thread(sidebar.populate, playlists)
             self.app.call_from_thread(sidebar.populate_artists, artists)
+            self.app.call_from_thread(sidebar.populate_albums, albums)
 
             if self.active_menu_selection == "fav":
                 self.load_favorites()
             elif self.active_menu_selection == "playlist" and self.current_playlist_id:
                 self.load_playlist_tracks(self.current_playlist_id)
             elif self.active_menu_selection == "artist" and self.current_artist_id:
-                self.load_artist_tracks(self.current_artist_id)
+                self.load_artist_tracks(self.current_artist_id, force)
+            elif self.active_menu_selection == "album" and self.current_album_id:
+                self.load_album_tracks(self.current_album_id, force)
 
-            self.data_provider.refresh_all_playlist_tracks()
+            self.data_provider.refresh_all_playlist_tracks(force)
+            if force:
+                self.app.call_from_thread(self._app.toast, "Library refreshed.")
         except Exception as e:
             logger.warning(f"Background cache refresh failed: {e}")
+            self._report_error(e)
 
     def _play(
         self, track: CachedTrack, start_at: float = 0.0, paused: bool = False
     ) -> None:
         """Bump the playback generation (UI thread), then start the worker."""
         self._play_gen += 1
+        if not self._skipping:
+            self._skip_streak = 0
         if self._resume_file:
             ResumeState(track.id, start_at).save(self._resume_file)
         self._start_playback_worker(self._play_gen, track, start_at, paused)
@@ -290,20 +385,48 @@ class MainContainer(Container):
         if gen == self._play_gen:
             self.action_next_track()
 
+    def on_playback_error(self, gen: int) -> None:
+        """VLC failed mid-stream; treat it like an unavailable track."""
+        track = self.queue.current
+        if gen == self._play_gen and track:
+            self._handle_playback_error(TrackUnavailableError(), track, auto_skip=True)
+
+    def _handle_playback_error(
+        self, err: TidalError, track: CachedTrack, auto_skip: bool
+    ) -> None:
+        """Skip an unavailable track (bounded, so a dead queue cannot loop); report anything else."""
+        if (
+            auto_skip
+            and isinstance(err, TrackUnavailableError)
+            and self._skip_streak < _MAX_AUTO_SKIPS
+        ):
+            self._skip_streak += 1
+            self._app.toast(f"Skipping unavailable track: {track.name}", "warning")
+            self._skipping = True
+            try:
+                self.action_next_track()
+            finally:
+                self._skipping = False
+            return
+        self._skip_streak = 0
+        self._app.report_error(err)
+
     @work(thread=True)
     def _start_playback_worker(
         self, gen: int, track: CachedTrack, start_at: float, paused: bool
     ) -> None:
         self.app.call_from_thread(self._app.show_status, "Acquiring Stream...")
 
-        url = self._resolver.resolve(track.id)
+        try:
+            url = self._resolver.resolve(track.id)
+        except Exception as e:
+            if gen == self._play_gen:
+                self.app.call_from_thread(
+                    self._handle_playback_error, classify(e), track, not paused
+                )
+            return
         if gen != self._play_gen:
             return  # superseded by a newer playback request
-        if not url:
-            self.app.call_from_thread(
-                self._app.show_status, "Failed to get stream URL.", True
-            )
-            return
 
         self._app.player.play_track(
             url,
@@ -319,10 +442,21 @@ class MainContainer(Container):
             self._get_playing_track_id(),
         )
         self.app.call_from_thread(self._app.show_status, "Playback Initialized.")
+        self._show_cover(gen, track)
 
         upcoming = self.queue.peek_next()
         if upcoming and gen == self._play_gen:
             self._resolver.prefetch(upcoming.id)
+
+    def _show_cover(self, gen: int, track: CachedTrack) -> None:
+        """Worker thread: fetch the track's cover and show it unless playback moved on."""
+        cover = (
+            self._covers.get(track.cover_id)
+            if self._covers and track.cover_id
+            else None
+        )
+        if gen == self._play_gen:
+            self.app.call_from_thread(self.query_one(PlayerFooter).set_cover, cover)
 
     @work(thread=True)
     def load_favorites(self) -> None:
@@ -339,14 +473,15 @@ class MainContainer(Container):
             )
         except Exception as e:
             logger.error(f"Error loading favorites: {e}")
+            self._report_error(e)
         finally:
             self.app.call_from_thread(self.query_one(TrackTable).set_loading, False)
 
     @work(thread=True)
-    def load_artist_tracks(self, artist_id: int) -> None:
+    def load_artist_tracks(self, artist_id: int, force: bool = False) -> None:
         self.app.call_from_thread(self.query_one(TrackTable).set_loading, True)
         try:
-            tracks = self.data_provider.get_artist_tracks(artist_id)
+            tracks = self.data_provider.get_artist_tracks(artist_id, force)
             self.loaded_tracks = tracks
             self.app.call_from_thread(
                 self.query_one(TrackTable).populate,
@@ -355,6 +490,24 @@ class MainContainer(Container):
             )
         except Exception as e:
             logger.error(f"Error loading artist tracks: {e}")
+            self._report_error(e)
+        finally:
+            self.app.call_from_thread(self.query_one(TrackTable).set_loading, False)
+
+    @work(thread=True)
+    def load_album_tracks(self, album_id: int, force: bool = False) -> None:
+        self.app.call_from_thread(self.query_one(TrackTable).set_loading, True)
+        try:
+            tracks = self.data_provider.get_album_tracks(album_id, force)
+            self.loaded_tracks = tracks
+            self.app.call_from_thread(
+                self.query_one(TrackTable).populate,
+                tracks,
+                self._get_playing_track_id(),
+            )
+        except Exception as e:
+            logger.error(f"Error loading album tracks: {e}")
+            self._report_error(e)
         finally:
             self.app.call_from_thread(self.query_one(TrackTable).set_loading, False)
 
@@ -373,6 +526,7 @@ class MainContainer(Container):
             )
         except Exception as e:
             logger.error(f"Error loading playlist tracks: {e}")
+            self._report_error(e)
         finally:
             self.app.call_from_thread(self.query_one(TrackTable).set_loading, False)
 
@@ -418,8 +572,23 @@ class MainContainer(Container):
                 )
                 self.load_artist_tracks(artist_id)
 
+    def action_focus_albums(self) -> None:
+        menu = self.query_one("#albums-menu", OptionList)
+        menu.focus()
+        if menu.option_count > 0 and menu.highlighted is None:
+            menu.highlighted = 0
+
     def action_focus_table(self) -> None:
         self.query_one("#main-table").focus()
+
+    def action_search(self) -> None:
+        self.app.push_screen(
+            SearchScreen(self.data_provider.search), self._open_search_choice
+        )
+
+    def action_refresh_library(self) -> None:
+        self._app.toast("Refreshing library...")
+        self.refresh_cache_and_sidebar(force=True)
 
     def action_show_help(self) -> None:
         self.app.push_screen(HelpScreen())
@@ -448,6 +617,26 @@ class MainContainer(Container):
 
         self.app.call_from_thread(
             self.app.push_screen, DeviceScreen(devices, current), on_device_selected
+        )
+
+    def _show_quality(self) -> None:
+        self.query_one(PlayerFooter).set_quality(
+            short_label(self.data_provider.audio_quality)
+        )
+
+    def action_show_quality_picker(self) -> None:
+        def on_quality_selected(quality: Quality | None) -> None:
+            if quality is None:
+                return
+            self.data_provider.set_audio_quality(quality)
+            self._resolver.invalidate()
+            self._settings.audio_quality = quality.name
+            self._save_settings()
+            self._show_quality()
+            self._app.show_status(f"Quality: {short_label(quality)} (next track)")
+
+        self.app.push_screen(
+            QualityScreen(self.data_provider.audio_quality), on_quality_selected
         )
 
     def action_toggle_playback(self) -> None:

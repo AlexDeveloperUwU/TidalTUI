@@ -8,7 +8,7 @@ A lightweight terminal UI for [Tidal](https://www.tidal.com/) music streaming, b
 - **Followed artists** — Browse artists you follow and play their top tracks directly
 - **Playback control** — Play, pause, skip, and control volume from the keyboard
 - **Shuffle mode** — Randomize track order for mixed listening
-- **Audio device selection** — Route playback to different speakers, headphones, or virtual audio devices (Windows)
+- **Audio device selection** — Route playback to different speakers, headphones, or virtual audio devices
 - **OAuth login** — Secure authentication via browser; session is cached for quick future launches
 - **Keyboard-driven** — Vim-like keybindings for efficient navigation
 - **Minimal dependencies** — Only VLC, Textual, and tidalapi
@@ -64,12 +64,14 @@ On first launch, you'll be directed to authenticate with Tidal via a browser OAu
 | `U`       | Volume up (+5%)                 |
 | `D`       | Volume down (-5%)               |
 | `O`       | Select audio output device      |
+| `Q`       | Select audio quality            |
 
 ### Library & Sorting
 
 | Key       | Action                          |
 |-----------|---------------------------------|
 | `S`       | Toggle sort order (newest/oldest) |
+| `Ctrl+R`  | Refresh library from Tidal        |
 | `?`       | Show help screen                |
 
 ### General
@@ -101,14 +103,23 @@ On first launch, you'll be directed to authenticate with Tidal via a browser OAu
 
 ## Audio Device Selection
 
-**Windows only** — The `O` key opens a dialog to select your audio output device:
+The `O` key opens a dialog to select your audio output device:
 
-- Shows all active audio endpoints with friendly names
+- Windows lists active endpoints via the MMDevice API; macOS and Linux list the devices VLC reports for its audio output
 - Defaults to "System Default"
 - Selection takes effect on the next track
 - Device choice is remembered across sessions
 
-On non-Windows platforms, the device picker shows only "System Default".
+If VLC reports no devices on your system, the picker shows only "System Default".
+
+## Refresh and Errors
+
+- Library data is cached in `music_cache.json` and revalidated in the background on launch when older than 6 hours. `Ctrl+R` forces a refresh.
+- Network drops, expired sessions and unavailable tracks show as toasts. Unavailable tracks are skipped automatically (up to 5 in a row).
+
+## Cover Art
+
+The now-playing footer shows the album cover, using kitty graphics or sixel where the terminal supports them and half-blocks elsewhere. Covers are cached in `app_data/covers/`.
 
 ## Configuration
 
@@ -126,7 +137,7 @@ TIDALTUI_DATA_DIR=/path/to/dir uv run python main.py
 |-----------------------|-----------------|------------------------------------------------|
 | `TIDALTUI_DATA_DIR`   | `app_data`      | Directory for session, cache, settings, logs   |
 | `TIDALTUI_LOG_LEVEL`  | `INFO`          | Logging level: `DEBUG`, `INFO`, `WARNING`      |
-| `TIDALTUI_QUALITY`    | `high_lossless` | Audio quality (see tidalapi `Quality` options) |
+| `TIDALTUI_QUALITY`    | `high_lossless` | Initial audio quality: `low_96k`, `low_320k`, `high_lossless` or `hi_res_lossless`. The `Q` picker overrides it and is remembered |
 
 ### User Settings
 
@@ -144,6 +155,7 @@ TidalTUI/
 ├── main.py                    # App entry point
 ├── audio_api/
 │   ├── player.py             # VLC playback control
+│   ├── devices.py            # Per-platform output device listing
 │   └── win32_devices.py       # Windows audio device enumeration
 ├── terminal_ui/
 │   ├── main_view.py          # Main UI container and handlers
@@ -158,7 +170,9 @@ TidalTUI/
 ├── tidal_api/
 │   ├── provider.py           # Data fetching & caching
 │   ├── session.py            # OAuth session management
-│   ├── cache.py              # Local track/playlist cache
+│   ├── cache.py              # Local track/playlist cache (with TTL)
+│   ├── errors.py             # Domain errors the UI turns into toasts
+│   ├── cover_art.py          # Album cover download + disk cache
 │   └── models.py             # Data models (CachedTrack, etc.)
 ├── ui_css/
 │   ├── main_ui.tcss          # Main screen styles
@@ -204,7 +218,7 @@ TidalTUI/
 
 **macOS/Linux:**
 
-- The device picker is Windows-only; audio routes to the system default device
+- The device picker uses VLC's device list; if it is empty or wrong for your audio server, audio routes to the system default device
 - Check your system audio settings to select the output device
 
 ### Playback is stuttering or silent
@@ -212,7 +226,7 @@ TidalTUI/
 1. Check that VLC can play audio independently (not a TidalTUI issue)
 2. Verify your Tidal subscription tier supports the requested quality
 3. Check internet bandwidth — streaming high-lossless quality requires good speeds
-4. Try reducing audio quality: `TIDALTUI_QUALITY=high uv run python main.py`
+4. Try reducing audio quality: press `Q` in the app, or run `TIDALTUI_QUALITY=low_320k uv run python main.py`
 
 ### Sidebar or library won't load
 

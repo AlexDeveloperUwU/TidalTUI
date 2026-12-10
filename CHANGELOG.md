@@ -2,6 +2,24 @@
 
 All notable changes to TidalTUI are documented here.
 
+## [0.4.0] - 2026-12-10
+
+### Added
+- `/` opens a Tidal search for tracks, artists, albums and playlists; Enter on a result plays it or opens it
+- Favorite albums in a new Albums sidebar section (focus with `B`)
+- `Q` opens a quality picker (Low / High / Lossless / HiRes); the choice is saved and the active quality is shown in the footer. It applies from the next track
+- Toast notifications for network drops, expired sessions and failed loads; unavailable tracks (and VLC stream errors) are skipped automatically, up to 5 in a row
+- Cache entries carry a fetch time; entries older than 6 hours are revalidated in the background on launch, and `Ctrl+R` forces a full refresh
+- Now-playing cover art in the footer (kitty graphics, sixel or half-blocks via `textual-image`); covers are cached in `app_data/covers/`
+
+### Changed
+- The output device picker now works on macOS and Linux using VLC's own device list (untested there); Windows still uses MMDevice
+- The footer is 5 rows tall to fit the cover
+- `TidalDataProvider.get_track_stream_url` raises `TidalError` subclasses instead of returning `None`
+
+### Fixed
+- README documented `TIDALTUI_QUALITY=high`, which is not a valid value and silently fell back to lossless
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

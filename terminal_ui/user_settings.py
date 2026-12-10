@@ -3,6 +3,8 @@ import logging
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from tidalapi.media import Quality
+
 logger = logging.getLogger(__name__)
 
 
@@ -12,6 +14,7 @@ class UserSettings:
     shuffle_mode: bool = False
     newest_first: bool = True
     output_device: str | None = None
+    audio_quality: str | None = None
 
     @classmethod
     def load(cls, path: Path) -> "UserSettings":
@@ -25,6 +28,7 @@ class UserSettings:
                 shuffle = raw.get("shuffle_mode")
                 newest = raw.get("newest_first")
                 device = raw.get("output_device")
+                quality = raw.get("audio_quality")
                 return cls(
                     volume=int(vol) if isinstance(vol, int) else defaults.volume,
                     shuffle_mode=bool(shuffle)
@@ -34,6 +38,7 @@ class UserSettings:
                     if isinstance(newest, bool)
                     else defaults.newest_first,
                     output_device=str(device) if isinstance(device, str) else None,
+                    audio_quality=quality if quality in Quality.__members__ else None,
                 )
         except Exception as e:
             logger.warning(f"Could not load user settings: {e}")

@@ -7,6 +7,8 @@ from tidalapi.exceptions import AuthenticationError
 from tidalapi.media import Quality
 from tidalapi.session import Session
 
+from tidal_api.quality import quality_from_name
+
 logger = logging.getLogger(__name__)
 
 
@@ -17,12 +19,14 @@ class TidalSessionManager:
     def __init__(self, session_file: Path) -> None:
         self.session_file = session_file
         self.session = Session()
-        quality_str = os.environ.get("TIDALTUI_QUALITY", "high_lossless")
-        self.session.audio_quality = (
-            Quality[quality_str]
-            if quality_str in Quality.__members__
-            else Quality.high_lossless
-        )
+        self.set_quality(quality_from_name(os.environ.get("TIDALTUI_QUALITY")))
+
+    @property
+    def quality(self) -> Quality:
+        return Quality(self.session.audio_quality)
+
+    def set_quality(self, quality: Quality) -> None:
+        self.session.audio_quality = quality
 
     def load_session_file_only(self) -> bool:
         try:

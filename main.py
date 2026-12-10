@@ -10,6 +10,7 @@ from textual.binding import Binding, BindingType
 from textual.containers import Container
 from textual.css.query import NoMatches
 from textual.message import Message
+from textual.notifications import SeverityLevel
 from textual.timer import Timer
 from textual.widgets import Label
 
@@ -17,6 +18,7 @@ from audio_api.player import TidalPlayer
 from terminal_ui.login import LoginContainer
 from terminal_ui.main_view import MainContainer
 from terminal_ui.modals import HelpScreen
+from tidal_api.errors import SessionExpiredError, TidalError
 from tidal_api.provider import TidalDataProvider
 from tidal_api.session import TidalSessionManager
 
@@ -63,7 +65,9 @@ class TidalTuiApp(App[None]):
         self.is_first_run = not os.path.exists(SESSION_FILE)
         self.session_manager = TidalSessionManager(SESSION_FILE)
         self.data_provider = TidalDataProvider(self.session_manager, APP_DATA_DIR)
-        self.player = TidalPlayer(on_track_end=self.handle_track_end)
+        self.player = TidalPlayer(
+            on_track_end=self.handle_track_end, on_error=self.handle_track_error
+        )
         self._notify_timer = None
 
     @override
@@ -107,8 +111,22 @@ class TidalTuiApp(App[None]):
 
         self._notify_timer = self.set_timer(3.0, clear_status)
 
+    def toast(self, text: str, severity: SeverityLevel = "information") -> None:
+        """Show a non-blocking notification; safe to call with arbitrary text."""
+        self.notify(text, severity=severity, markup=False)
+
+    def report_error(self, err: TidalError) -> None:
+        """Toast a domain error; an expired session also sends the user back to login."""
+        if isinstance(err, SessionExpiredError):
+            self.handle_session_expired()
+        else:
+            self.toast(str(err), "error")
+
     def handle_track_end(self, gen: int) -> None:
         self.call_from_thread(self._trigger_next, gen)
+
+    def handle_track_error(self, gen: int) -> None:
+        self.call_from_thread(self._trigger_playback_error, gen)
 
     def _trigger_next(self, gen: int) -> None:
         try:
@@ -116,6 +134,12 @@ class TidalTuiApp(App[None]):
             main_container.on_track_ended(gen)
         except Exception as e:
             logger.error(f"Failed to auto-advance to next track: {e}")
+
+    def _trigger_playback_error(self, gen: int) -> None:
+        try:
+            self.query_one(MainContainer).on_playback_error(gen)
+        except NoMatches:
+            pass  # error arrived after leaving the main view
 
     @work(thread=True)
     def startup_check(self) -> None:
@@ -155,6 +179,7 @@ class TidalTuiApp(App[None]):
                 self.data_provider,
                 settings_file=APP_DATA_DIR / "user_settings.json",
                 resume_file=APP_DATA_DIR / "resume_state.json",
+                cover_dir=APP_DATA_DIR / "covers",
             )
         )
         if self.is_first_run:
@@ -162,7 +187,9 @@ class TidalTuiApp(App[None]):
             self.is_first_run = False
 
     def handle_session_expired(self) -> None:
-        self.show_status("Session expired.", is_error=True)
+        if self.query(LoginContainer):
+            return  # several workers can fail at once; log in only once
+        self.toast(str(SessionExpiredError()), "error")
         self.show_login()
 
     def handle_login_result(self, success: bool) -> None:

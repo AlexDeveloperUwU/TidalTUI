@@ -8,13 +8,13 @@ from textual.widgets import OptionList
 from textual.widgets.option_list import Option, OptionDoesNotExist
 
 from terminal_ui.utils import trunc
-from tidal_api.models import CachedArtist, CachedPlaylist
+from tidal_api.models import CachedAlbum, CachedArtist, CachedPlaylist
 
 logger = logging.getLogger(__name__)
 
 
 class LibrarySidebar(Vertical):
-    """Sidebar with two stacked sections: Library (playlists) and Artists."""
+    """Sidebar with three stacked sections: Library (playlists), Artists and Albums."""
 
     _content_width: int = 25
 
@@ -24,10 +24,13 @@ class LibrarySidebar(Vertical):
             yield OptionList(id="library-menu")
         with Vertical(id="artists-section"):
             yield OptionList(id="artists-menu")
+        with Vertical(id="albums-section"):
+            yield OptionList(id="albums-menu")
 
     def on_mount(self) -> None:
         self.query_one("#library-section").border_title = "Library"
         self.query_one("#artists-section").border_title = "Artists"
+        self.query_one("#albums-section").border_title = "Albums"
 
     def _apply_width(self, entry_len: int) -> None:
         needed = entry_len + 4
@@ -52,23 +55,39 @@ class LibrarySidebar(Vertical):
 
         self._apply_width(max_len)
 
-    def populate_artists(self, artists: list[CachedArtist]) -> None:
-        menu = self.query_one("#artists-menu", OptionList)
+    def _populate_labeled(
+        self, menu_id: str, prefix_id: str, items: list[tuple[int, str]]
+    ) -> None:
+        menu = self.query_one(menu_id, OptionList)
         menu.clear_options()
 
         max_len = 0
-        for i, artist in enumerate(artists):
-            clean_name = trunc(artist.name, 60)
-            prefix = " └── " if i == len(artists) - 1 else " ├── "
-            full_str = f"{prefix}{clean_name}"
+        for i, (item_id, label) in enumerate(items):
+            branch = " └── " if i == len(items) - 1 else " ├── "
+            full_str = f"{branch}{trunc(label, 60)}"
             max_len = max(max_len, len(full_str))
-            menu.add_option(Option(escape(full_str), id=f"ar_{artist.id}"))
+            menu.add_option(Option(escape(full_str), id=f"{prefix_id}{item_id}"))
 
         if max_len:
             self._apply_width(max_len)
 
+    def populate_artists(self, artists: list[CachedArtist]) -> None:
+        self._populate_labeled(
+            "#artists-menu", "ar_", [(a.id, a.name) for a in artists]
+        )
+
+    def populate_albums(self, albums: list[CachedAlbum]) -> None:
+        self._populate_labeled(
+            "#albums-menu",
+            "al_",
+            [(a.id, f"{a.artist_name} - {a.name}") for a in albums],
+        )
+
     def focus_option(self, option_id: str) -> None:
-        list_id = "#artists-menu" if option_id.startswith("ar_") else "#library-menu"
+        list_id = {
+            "ar_": "#artists-menu",
+            "al_": "#albums-menu",
+        }.get(option_id[:3], "#library-menu")
         menu = self.query_one(list_id, OptionList)
         menu.focus()
         try:
