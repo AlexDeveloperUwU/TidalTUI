@@ -8,6 +8,8 @@ from tidal_api.errors import TidalError
 
 class AppWithExtended(Protocol):
     player: TidalPlayer
+    kaomoji: bool
+    disco: bool
 
     def show_status(self, text: str, is_error: bool = False) -> None: ...
 

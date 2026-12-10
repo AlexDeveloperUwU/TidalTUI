@@ -15,6 +15,7 @@ class UserSettings:
     newest_first: bool = True
     output_device: str | None = None
     audio_quality: str | None = None
+    kaomoji: bool = False
 
     @classmethod
     def load(cls, path: Path) -> "UserSettings":
@@ -29,7 +30,9 @@ class UserSettings:
                 newest = raw.get("newest_first")
                 device = raw.get("output_device")
                 quality = raw.get("audio_quality")
+                kaomoji = raw.get("kaomoji")
                 return cls(
+                    kaomoji=kaomoji if isinstance(kaomoji, bool) else defaults.kaomoji,
                     volume=int(vol) if isinstance(vol, int) else defaults.volume,
                     shuffle_mode=bool(shuffle)
                     if isinstance(shuffle, bool)

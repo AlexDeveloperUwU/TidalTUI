@@ -10,6 +10,7 @@ class CachedTrack:
     cover_id: str | None = None
     album_name: str = ""
     year: int | None = None  # year the track was added to Tidal
+    bpm: int | None = None
 
 
 @dataclass

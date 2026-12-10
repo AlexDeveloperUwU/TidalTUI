@@ -13,7 +13,7 @@ from textual.widgets import Input, Label, OptionList
 from textual.widgets.option_list import Option
 from tidalapi.media import Quality
 
-from terminal_ui.utils import trunc
+from terminal_ui.utils import faced, trunc
 from tidal_api.models import CachedTrack, SearchResults
 from tidal_api.quality import AUDIO_QUALITIES
 
@@ -74,7 +74,9 @@ class RefreshScreen(ModalScreen[None]):
 
     @override
     def compose(self) -> ComposeResult:
-        yield Label("Refreshing your library...", id="loading-label")
+        yield Label(
+            faced(self.app, "Refreshing your library...", "(๑˃ᴗ˂)ﻭ"), id="loading-label"
+        )
 
 
 @dataclass
@@ -218,7 +220,11 @@ class SearchScreen(ModalScreen[SearchChoice | None]):
                 option_id = f"{kind}__{item_id}"
                 self._labels[option_id] = label
                 menu.add_option(Option(f" {escape(trunc(shown, 70))}", id=option_id))
-        if menu.option_count:
+        if not menu.option_count:
+            menu.add_option(
+                Option(faced(self.app, "No results", "(；︶；)"), disabled=True)
+            )
+        else:
             menu.action_first()
             if self._focus_results:
                 menu.focus()

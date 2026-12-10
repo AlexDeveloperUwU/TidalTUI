@@ -58,6 +58,7 @@ def _track_to_cached(t: Any) -> CachedTrack:
         cover_id=getattr(getattr(t, "album", None), "cover", None) or None,
         album_name=str(getattr(getattr(t, "album", None), "name", "") or ""),
         year=_year(t),
+        bpm=int(getattr(t, "bpm", 0) or 0) or None,
     )
 
 

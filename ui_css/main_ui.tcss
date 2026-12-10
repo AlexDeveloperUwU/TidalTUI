@@ -158,6 +158,8 @@ DataTable > .datatable--horizontal-lines {
 }
 
 #quality-text {
+    min-width: 12;
+    text-align: right;
     margin-right: 2;
     color: #88c0d0;
 }

@@ -18,6 +18,8 @@ from audio_api.player import TidalPlayer
 from terminal_ui.login import LoginContainer
 from terminal_ui.main_view import MainContainer
 from terminal_ui.modals import HelpScreen
+from terminal_ui.user_settings import UserSettings
+from terminal_ui.utils import faced
 from tidal_api.errors import SessionExpiredError, TidalError
 from tidal_api.provider import TidalDataProvider
 from tidal_api.session import TidalSessionManager
@@ -69,6 +71,8 @@ class TidalTuiApp(App[None]):
             on_track_end=self.handle_track_end, on_error=self.handle_track_error
         )
         self._notify_timer = None
+        self.kaomoji = UserSettings.load(APP_DATA_DIR / "user_settings.json").kaomoji
+        self.disco = False
 
     @override
     def post_message(self, message: Message) -> bool:
@@ -83,7 +87,9 @@ class TidalTuiApp(App[None]):
     def on_mount(self) -> None:
         # Show a loading label immediately so the screen is never blank
         self.query_one("#root-container").mount(
-            Label("Connecting to Tidal...", id="loading-label")
+            Label(
+                faced(self, "Connecting to Tidal...", "(っ◔◡◔)っ"), id="loading-label"
+            )
         )
         self.startup_check()
 

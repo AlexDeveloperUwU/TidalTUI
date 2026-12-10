@@ -2,6 +2,13 @@
 
 All notable changes to TidalTUI are documented here.
 
+## [0.6.0] - 2026-12-11
+
+### Added
+- Two hidden extras, undocumented on purpose
+- Track tempo (BPM) is read from Tidal and kept with each track; cached tracks gain it on the next refresh (`Ctrl+R`)
+- New setting `kaomoji` in `user_settings.json` (default off)
+
 ## [0.5.0] - 2026-12-10
 
 ### Added

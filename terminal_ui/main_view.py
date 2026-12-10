@@ -22,7 +22,7 @@ from terminal_ui.modals import (
 )
 from terminal_ui.protocols import AppWithExtended
 from terminal_ui.user_settings import UserSettings
-from terminal_ui.utils import _TRACK_TITLE_MAX, normalize_text, trunc
+from terminal_ui.utils import _TRACK_TITLE_MAX, faced, normalize_text, trunc
 from terminal_ui.widgets.player_footer import PlayerFooter
 from terminal_ui.widgets.sidebar import LibrarySidebar
 from terminal_ui.widgets.track_table import TrackTable
@@ -55,6 +55,8 @@ class MainContainer(Container):
         Binding("o", "show_device_picker", "Output Device", priority=True),
         Binding("q", "show_quality_picker", "Audio Quality", priority=True),
         Binding("ctrl+r", "refresh_library", "Refresh Library", priority=True),
+        Binding("ctrl+k", "toggle_kaomoji", "Kaomoji", show=False, priority=True),
+        Binding("ctrl+g", "toggle_disco", "Disco", show=False, priority=True),
         Binding("?", "show_help", "Help", priority=True),
     ]
 
@@ -406,6 +408,7 @@ class MainContainer(Container):
         if gen != self._play_gen:
             return  # superseded by a newer playback request
         self.app.call_from_thread(self._show_quality)  # reflects any fallback
+        self.app.call_from_thread(self.query_one(PlayerFooter).set_bpm, track.bpm)
 
         self._app.player.play_track(
             url,
@@ -418,7 +421,9 @@ class MainContainer(Container):
             self.loaded_tracks,
             self._get_playing_track_id(),
         )
-        self.app.call_from_thread(self._app.show_status, "Playback Initialized.")
+        self.app.call_from_thread(
+            self._app.show_status, faced(self.app, "Playback Initialized.", "♪(´▽｀)")
+        )
 
         upcoming = self.queue.peek_next()
         if upcoming and gen == self._play_gen:
@@ -550,6 +555,26 @@ class MainContainer(Container):
     def action_search(self) -> None:
         self.app.push_screen(
             SearchScreen(self.data_provider.search), self._open_search_choice
+        )
+
+    def action_toggle_kaomoji(self) -> None:
+        """Easter egg: kaomoji everywhere. Remembered across launches."""
+        self._app.kaomoji = not self._app.kaomoji
+        self._settings.kaomoji = self._app.kaomoji
+        self._save_settings()
+        self._app.toast(
+            faced(self.app, "Kaomoji on", "(๑˃ᴗ˂)ﻭ")
+            if self._app.kaomoji
+            else "Kaomoji off"
+        )
+
+    def action_toggle_disco(self) -> None:
+        """Easter egg: the progress bar changes color. Lasts until the app closes."""
+        self._app.disco = not self._app.disco
+        self._app.toast(
+            faced(self.app, "Disco on", "♪┏(・o・)┛♪")
+            if self._app.disco
+            else "Disco off"
         )
 
     def action_refresh_library(self) -> None:

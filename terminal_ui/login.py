@@ -9,6 +9,7 @@ from textual.containers import Center, Container, Horizontal, Middle, Vertical
 from textual.widgets import Button, Label
 
 from terminal_ui.protocols import AppWithExtended
+from terminal_ui.utils import faced
 from tidal_api.session import TidalSessionManager
 
 logger = logging.getLogger(__name__)
@@ -63,7 +64,7 @@ class LoginContainer(Container):
     def setup_auth_options(self, url: str) -> None:
         self._login_url = url
         self.query_one("#login-status-label", Label).update(
-            "Please authenticate via the link below:"
+            faced(self.app, "Please authenticate via the link below:", "(๑•̀ㅂ•́)و")
         )
         self.query_one("#url-label", Label).update(f"\n{url}\n")
         self.query_one("#login-actions").display = True

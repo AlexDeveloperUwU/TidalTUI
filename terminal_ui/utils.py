@@ -5,6 +5,11 @@ _TRACK_ARTIST_MAX = 28
 _TRACK_ALBUM_MAX = 30
 
 
+def faced(app: object, text: str, face: str) -> str:
+    """`text` followed by `face` when the kaomoji easter egg is on."""
+    return f"{text} {face}" if getattr(app, "kaomoji", False) else text
+
+
 def normalize_text(text: str) -> str:
     return unicodedata.normalize("NFKC", text)
 
