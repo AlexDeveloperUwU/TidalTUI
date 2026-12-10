@@ -2,6 +2,16 @@
 
 All notable changes to TidalTUI are documented here.
 
+## [0.3.0] - 2026-12-10
+
+### Added
+- Seek with `←` / `→` (±5s)
+- The next track's stream URL is prefetched so skipping no longer stalls
+- The last track and position are restored on launch (paused) from `resume_state.json`
+
+### Changed
+- Queue and shuffle logic moved out of `MainContainer` into `playback.queue.PlayQueue`
+
 ## [0.2.5] - 2026-12-09
 
 ### Fixed

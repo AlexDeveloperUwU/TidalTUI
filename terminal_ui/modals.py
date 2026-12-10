@@ -13,6 +13,7 @@ _HELP: list[tuple[str, str | None]] = [
     ("N", "Next track"),
     ("P", "Previous track"),
     ("R", "Toggle shuffle"),
+    ("← / →", "Seek -5s / +5s"),
     ("U / D", "Volume +5% / -5%"),
     ("O", "Output device"),
     ("Library", None),

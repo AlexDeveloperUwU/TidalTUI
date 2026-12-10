@@ -1,5 +1,4 @@
 import logging
-import random
 from pathlib import Path
 from typing import ClassVar, cast, override
 
@@ -11,6 +10,8 @@ from textual.css.query import NoMatches
 from textual.markup import escape
 from textual.widgets import DataTable, OptionList
 
+from playback.queue import PlayQueue
+from playback.resume import ResumeState
 from terminal_ui.modals import DeviceScreen, HelpScreen
 from terminal_ui.protocols import AppWithExtended
 from terminal_ui.user_settings import UserSettings
@@ -20,8 +21,11 @@ from terminal_ui.widgets.sidebar import LibrarySidebar
 from terminal_ui.widgets.track_table import TrackTable
 from tidal_api.models import CachedTrack
 from tidal_api.provider import TidalDataProvider
+from tidal_api.stream_resolver import StreamUrlResolver
 
 logger = logging.getLogger(__name__)
+
+_SEEK_STEP_SECONDS = 5
 
 
 class MainContainer(Container):
@@ -37,6 +41,8 @@ class MainContainer(Container):
         Binding("r", "toggle_shuffle", "Shuffle", priority=True),
         Binding("u", "volume_up", "Vol+", priority=True),
         Binding("d", "volume_down", "Vol-", priority=True),
+        Binding("left", "seek_back", "Seek -5s", priority=True),
+        Binding("right", "seek_forward", "Seek +5s", priority=True),
         Binding("o", "show_device_picker", "Output Device", priority=True),
         Binding("?", "show_help", "Help", priority=True),
     ]
@@ -47,18 +53,19 @@ class MainContainer(Container):
     newest_first: bool
 
     loaded_tracks: list[CachedTrack]
-    playing_tracks: list[CachedTrack]
-    playing_index: int
 
     def __init__(
         self,
         data_provider: TidalDataProvider,
         settings_file: Path | None = None,
+        resume_file: Path | None = None,
         id: str | None = None,
     ) -> None:
         super().__init__(id=id)
         self.data_provider = data_provider
+        self._resolver = StreamUrlResolver(data_provider)
         self._settings_file = settings_file
+        self._resume_file = resume_file
         self._settings = (
             UserSettings.load(settings_file) if settings_file else UserSettings()
         )
@@ -67,18 +74,16 @@ class MainContainer(Container):
         self.current_playlist_id = None
         self.current_artist_id: int | None = None
         self.newest_first = self._settings.newest_first
-        self.shuffle_mode = self._settings.shuffle_mode
 
+        self.queue = PlayQueue()
+        self.queue.set_shuffle(self._settings.shuffle_mode)
         self.loaded_tracks = []
-        self.playing_tracks = []
-        self.playing_index = -1
         self._play_gen = 0
         self._username: str | None = None
 
     def _get_playing_track_id(self) -> int | None:
-        if self.playing_tracks and 0 <= self.playing_index < len(self.playing_tracks):
-            return self.playing_tracks[self.playing_index].id
-        return None
+        current = self.queue.current
+        return current.id if current else None
 
     @property
     def _app(self) -> AppWithExtended:
@@ -147,11 +152,30 @@ class MainContainer(Container):
 
         self.refresh_cache_and_sidebar()
         self._app.show_status("Syncing library...")
+        self._restore_playback()
+
+    def _restore_playback(self) -> None:
+        """Load last session's track paused at its saved position."""
+        state = ResumeState.load(self._resume_file) if self._resume_file else None
+        track = state and self.data_provider.get_cached_track(state.track_id)
+        if not state or not track:
+            return
+        if not self.queue.load(self.loaded_tracks, track.id):
+            self.queue.load([track], track.id)
+        self._play(track, start_at=state.position, paused=True)
+
+    def save_resume_state(self) -> None:
+        """Persist the current track and position; call before the player is stopped."""
+        current = self.queue.current
+        if current and self._resume_file:
+            ResumeState(current.id, self._app.player.current_time).save(
+                self._resume_file
+            )
 
     def _update_table_cursor(self) -> None:
         try:
             table = self.query_one("#main-table", DataTable)
-            table.move_cursor(row=self.playing_index)
+            table.move_cursor(row=self.queue.index)
         except NoMatches:
             pass
 
@@ -220,17 +244,10 @@ class MainContainer(Container):
         row_key = str(event.row_key.value)
         track_id = int(row_key)
 
-        self.playing_tracks = self.loaded_tracks
-        for i, track in enumerate(self.playing_tracks):
-            if track.id == track_id:
-                self.playing_index = i
-                break
-
         track = self.data_provider.get_cached_track(track_id)
         if track:
-            self._start_playback(
-                track_id, trunc(track.name, _TRACK_TITLE_MAX), track.duration
-            )
+            self.queue.load(self.loaded_tracks, track_id)
+            self._play(track)
         else:
             self._app.show_status("Track info not found.", True)
 
@@ -259,10 +276,14 @@ class MainContainer(Container):
         except Exception as e:
             logger.warning(f"Background cache refresh failed: {e}")
 
-    def _start_playback(self, track_id: int, name: str, duration: int) -> None:
+    def _play(
+        self, track: CachedTrack, start_at: float = 0.0, paused: bool = False
+    ) -> None:
         """Bump the playback generation (UI thread), then start the worker."""
         self._play_gen += 1
-        self._start_playback_worker(self._play_gen, track_id, name, duration)
+        if self._resume_file:
+            ResumeState(track.id, start_at).save(self._resume_file)
+        self._start_playback_worker(self._play_gen, track, start_at, paused)
 
     def on_track_ended(self, gen: int) -> None:
         """Auto-advance only if the track that ended is still the current one."""
@@ -271,25 +292,37 @@ class MainContainer(Container):
 
     @work(thread=True)
     def _start_playback_worker(
-        self, gen: int, track_id: int, name: str, duration: int
+        self, gen: int, track: CachedTrack, start_at: float, paused: bool
     ) -> None:
         self.app.call_from_thread(self._app.show_status, "Acquiring Stream...")
 
-        url = self.data_provider.get_track_stream_url(track_id)
+        url = self._resolver.resolve(track.id)
         if gen != self._play_gen:
             return  # superseded by a newer playback request
-        if url:
-            self._app.player.play_track(url, name, duration, gen)
-            self.app.call_from_thread(
-                self.query_one(TrackTable).refresh_marker,
-                self.loaded_tracks,
-                self._get_playing_track_id(),
-            )
-            self.app.call_from_thread(self._app.show_status, "Playback Initialized.")
-        else:
+        if not url:
             self.app.call_from_thread(
                 self._app.show_status, "Failed to get stream URL.", True
             )
+            return
+
+        self._app.player.play_track(
+            url,
+            trunc(track.name, _TRACK_TITLE_MAX),
+            track.duration,
+            gen,
+            start_at,
+            paused,
+        )
+        self.app.call_from_thread(
+            self.query_one(TrackTable).refresh_marker,
+            self.loaded_tracks,
+            self._get_playing_track_id(),
+        )
+        self.app.call_from_thread(self._app.show_status, "Playback Initialized.")
+
+        upcoming = self.queue.peek_next()
+        if upcoming and gen == self._play_gen:
+            self._resolver.prefetch(upcoming.id)
 
     @work(thread=True)
     def load_favorites(self) -> None:
@@ -426,46 +459,38 @@ class MainContainer(Container):
                 row_idx = table.cursor_coordinate.row
                 if 0 <= row_idx < len(self.loaded_tracks):
                     track = self.loaded_tracks[row_idx]
-                    self.playing_tracks = self.loaded_tracks
-                    self.playing_index = row_idx
-                    self._start_playback(
-                        track.id, trunc(track.name, _TRACK_TITLE_MAX), track.duration
-                    )
+                    self.queue.load(self.loaded_tracks, track.id)
+                    self._play(track)
                     return
             except Exception as e:
                 logger.error(f"Could not initiate playback from selection: {e}")
 
         player.toggle_playback()
+        self.save_resume_state()
 
     def action_next_track(self) -> None:
-        if not self.playing_tracks:
-            return
-        if self.shuffle_mode:
-            self.playing_index = random.randrange(len(self.playing_tracks))
-        elif self.playing_index < len(self.playing_tracks) - 1:
-            self.playing_index += 1
-        else:
-            return
-        track = self.playing_tracks[self.playing_index]
-        self._start_playback(
-            track.id, trunc(track.name, _TRACK_TITLE_MAX), track.duration
-        )
-        self._update_table_cursor()
-
-    def action_prev_track(self) -> None:
-        if self.playing_tracks and self.playing_index > 0:
-            self.playing_index -= 1
-            track = self.playing_tracks[self.playing_index]
-            self._start_playback(
-                track.id, trunc(track.name, _TRACK_TITLE_MAX), track.duration
-            )
+        track = self.queue.advance()
+        if track:
+            self._play(track)
             self._update_table_cursor()
 
+    def action_prev_track(self) -> None:
+        track = self.queue.previous()
+        if track:
+            self._play(track)
+            self._update_table_cursor()
+
+    def action_seek_back(self) -> None:
+        self._app.player.seek(-_SEEK_STEP_SECONDS)
+
+    def action_seek_forward(self) -> None:
+        self._app.player.seek(_SEEK_STEP_SECONDS)
+
     def action_toggle_shuffle(self) -> None:
-        self.shuffle_mode = not self.shuffle_mode
-        self._settings.shuffle_mode = self.shuffle_mode
+        self.queue.set_shuffle(not self.queue.shuffle)
+        self._settings.shuffle_mode = self.queue.shuffle
         self._save_settings()
-        label = "[#a3be8c]ON[/]" if self.shuffle_mode else "[#4c566a]OFF[/]"
+        label = "[#a3be8c]ON[/]" if self.queue.shuffle else "[#4c566a]OFF[/]"
         self._app.show_status(f"Shuffle: {label}")
 
     def action_volume_up(self) -> None:
