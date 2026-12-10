@@ -2,6 +2,29 @@
 
 All notable changes to TidalTUI are documented here.
 
+## [0.5.0] - 2026-12-10
+
+### Added
+- Album and Year columns in the track table, and the year in the Albums sidebar and search results; the year is when the item was added to Tidal. Cached entries gain it on the next refresh (`Ctrl+R`)
+- Sidebar titles show their focus key, e.g. `Library (L)`
+- `Ctrl+R` shows a full-screen "Refreshing your library..." notice until the refresh finishes
+
+### Changed
+- Search opens with `F` or `Ctrl+S` instead of `/`; results appear while typing, `↓` or Enter moves from the input to the results, `↑` from the first result goes back, and the popup's bottom border says which box has the keyboard
+- The sidebar is capped at 50 cells; a long highlighted title scrolls slowly
+- The sidebar row marks are hidden while a search view is showing
+- Modal dialogs use plain line borders
+- When Tidal refuses a stream with 401 on a valid session, the quality steps down (HiRes → Lossless → High → Low) until it plays; the footer shows the quality in use
+
+### Removed
+- Now-playing cover art, its `textual-image` dependency and the `app_data/covers/` cache; the footer is 3 rows tall again
+- Restoring the last track and position on launch (`resume_state.json` is no longer used and can be deleted); volume, quality, output device, shuffle and sort order are still remembered
+- Seek with `←` / `→`; the arrow keys now scroll the track table sideways when its columns do not fit
+
+### Fixed
+- A 401 on the stream URL was treated as an expired session, sending the app into a login loop on launch
+- The search results list hid its first section header after scrolling back up
+
 ## [0.4.0] - 2026-12-10
 
 ### Added

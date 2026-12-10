@@ -8,6 +8,8 @@ class CachedTrack:
     artist_name: str
     duration: int
     cover_id: str | None = None
+    album_name: str = ""
+    year: int | None = None  # year the track was added to Tidal
 
 
 @dataclass
@@ -32,6 +34,7 @@ class CachedAlbum:
     name: str
     artist_name: str
     num_tracks: int
+    year: int | None = None  # year the album was added to Tidal
 
 
 @dataclass

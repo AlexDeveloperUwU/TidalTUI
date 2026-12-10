@@ -2,6 +2,7 @@ import unicodedata
 
 _TRACK_TITLE_MAX = 35
 _TRACK_ARTIST_MAX = 28
+_TRACK_ALBUM_MAX = 30
 
 
 def normalize_text(text: str) -> str:

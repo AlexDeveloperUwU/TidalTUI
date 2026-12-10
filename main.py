@@ -178,8 +178,6 @@ class TidalTuiApp(App[None]):
             MainContainer(
                 self.data_provider,
                 settings_file=APP_DATA_DIR / "user_settings.json",
-                resume_file=APP_DATA_DIR / "resume_state.json",
-                cover_dir=APP_DATA_DIR / "covers",
             )
         )
         if self.is_first_run:
@@ -201,10 +199,6 @@ class TidalTuiApp(App[None]):
             self.exit(return_code=1)
 
     async def action_quit(self) -> None:
-        try:
-            self.query_one(MainContainer).save_resume_state()
-        except NoMatches:
-            pass  # quit from the login screen
         self.player.stop()
 
         try:

@@ -9,6 +9,7 @@ from textual.markup import escape
 from textual.widgets import DataTable
 
 from terminal_ui.utils import (
+    _TRACK_ALBUM_MAX,
     _TRACK_ARTIST_MAX,
     _TRACK_TITLE_MAX,
     format_duration,
@@ -69,24 +70,26 @@ class TrackTable(Vertical):
 
         table.call_after_refresh(phase1_move)
 
-    def _calculate_column_widths(self, tracks: list[CachedTrack]) -> tuple[int, int]:
-        """Calculate optimal column widths based on content."""
+    def _calculate_column_widths(
+        self, tracks: list[CachedTrack]
+    ) -> tuple[int, int, int]:
+        """Calculate title, artist and album column widths from the content."""
         max_title_len = len("Title")
         max_artist_len = len("Artist")
-        max_duration_len = len("00:00:00")
+        max_album_len = len("Album")
 
         for track in tracks:
             title_display = trunc(track.name, _TRACK_TITLE_MAX)
             artist_display = trunc(track.artist_name, _TRACK_ARTIST_MAX)
-            duration_display = format_duration(track.duration)
+            album_display = trunc(track.album_name, _TRACK_ALBUM_MAX)
 
             max_title_len = max(
                 max_title_len, len(title_display) + 2
             )  # +2 for "▶ " prefix
             max_artist_len = max(max_artist_len, len(artist_display))
-            max_duration_len = max(max_duration_len, len(duration_display))
+            max_album_len = max(max_album_len, len(album_display))
 
-        return max_title_len, max_artist_len
+        return max_title_len, max_artist_len, max_album_len
 
     def populate(self, tracks: list[CachedTrack], playing_id: int | None) -> None:
         table = self.query_one("#main-table", DataTable)
@@ -97,10 +100,12 @@ class TrackTable(Vertical):
         table.clear(columns=True)
 
         # Calculate responsive column widths
-        title_width, artist_width = self._calculate_column_widths(tracks)
+        title_width, artist_width, album_width = self._calculate_column_widths(tracks)
 
         self._title_col_key = table.add_column("Title", width=title_width)
         table.add_column("Artist", width=artist_width)
+        table.add_column("Album", width=album_width)
+        table.add_column("Year", width=6)
         table.add_column("Duration", width=10)
 
         playing_row: int | None = None
@@ -110,6 +115,8 @@ class TrackTable(Vertical):
             table.add_row(
                 escape(prefix + trunc(track.name, _TRACK_TITLE_MAX)),
                 escape(trunc(track.artist_name, _TRACK_ARTIST_MAX)),
+                escape(trunc(track.album_name, _TRACK_ALBUM_MAX)),
+                str(track.year or ""),
                 format_duration(track.duration),
                 key=str(track.id),
             )

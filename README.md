@@ -46,6 +46,7 @@ On first launch, you'll be directed to authenticate with Tidal via a browser OAu
 | `L`       | Focus library sidebar           |
 | `A`       | Focus artists sidebar           |
 | `T`       | Focus tracks table              |
+| `F` / `Ctrl+S` | Search Tidal (`↓` to results, `↑` back to the input) |
 | `Ctrl+L`  | Toggle sidebar visibility       |
 
 ### Playback
@@ -117,10 +118,6 @@ If VLC reports no devices on your system, the picker shows only "System Default"
 - Library data is cached in `music_cache.json` and revalidated in the background on launch when older than 6 hours. `Ctrl+R` forces a refresh.
 - Network drops, expired sessions and unavailable tracks show as toasts. Unavailable tracks are skipped automatically (up to 5 in a row).
 
-## Cover Art
-
-The now-playing footer shows the album cover, using kitty graphics or sixel where the terminal supports them and half-blocks elsewhere. Covers are cached in `app_data/covers/`.
-
 ## Configuration
 
 ### Data Directory
@@ -172,7 +169,6 @@ TidalTUI/
 │   ├── session.py            # OAuth session management
 │   ├── cache.py              # Local track/playlist cache (with TTL)
 │   ├── errors.py             # Domain errors the UI turns into toasts
-│   ├── cover_art.py          # Album cover download + disk cache
 │   └── models.py             # Data models (CachedTrack, etc.)
 ├── ui_css/
 │   ├── main_ui.tcss          # Main screen styles

@@ -26,6 +26,7 @@ from tidal_api.models import (
     CachedTrack,
     SearchResults,
 )
+from tidal_api.quality import AUDIO_QUALITIES
 from tidal_api.session import TidalSessionManager
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,16 @@ _ARTISTS = "followed_artists"
 _ALBUMS = "favorite_albums"
 
 
+def _year(obj: Any) -> int | None:
+    """Year the item was added to Tidal, falling back to its release date."""
+    date = (
+        getattr(obj, "tidal_release_date", None)
+        or getattr(obj, "stream_start_date", None)
+        or getattr(obj, "release_date", None)
+    )
+    return date.year if date else None
+
+
 def _track_to_cached(t: Any) -> CachedTrack:
     return CachedTrack(
         id=int(getattr(t, "id", 0)),
@@ -45,6 +56,8 @@ def _track_to_cached(t: Any) -> CachedTrack:
         artist_name=str(getattr(getattr(t, "artist", None), "name", "")),
         duration=int(getattr(t, "duration", 0)),
         cover_id=getattr(getattr(t, "album", None), "cover", None) or None,
+        album_name=str(getattr(getattr(t, "album", None), "name", "") or ""),
+        year=_year(t),
     )
 
 
@@ -71,6 +84,7 @@ def _album_to_cached(a: Any) -> CachedAlbum:
         name=str(getattr(a, "name", "")),
         artist_name=str(getattr(getattr(a, "artist", None), "name", "")),
         num_tracks=int(getattr(a, "num_tracks", 0) or 0),
+        year=_year(a),
     )
 
 
@@ -108,6 +122,10 @@ class TidalDataProvider:
     @property
     def artists_cached(self) -> bool:
         return self._cache.artists_cached
+
+    @property
+    def albums_cached(self) -> bool:
+        return self._cache.albums_cached
 
     def _get_logged_in_user(self) -> Any:
         from tidalapi.user import LoggedInUser
@@ -339,11 +357,26 @@ class TidalDataProvider:
 
     def get_track_stream_url(self, track_id: int) -> str:
         """Resolve a playable URL; raises `TidalError` (e.g. `TrackUnavailableError`) on failure."""
-        try:
-            url = self._extract_stream_url(track_id)
-        except Exception as e:
-            logger.exception(f"Failed to extract stream URL for track {track_id}")
-            raise classify(e) from e
+        while True:
+            try:
+                url = self._extract_stream_url(track_id)
+                break
+            except Exception as e:
+                logger.exception(f"Failed to extract stream URL for track {track_id}")
+                err = classify(e)
+                # A 401 on the stream endpoint on a valid session is a quality
+                # refusal: step down and retry. Only a rejected session means re-login.
+                if not (
+                    isinstance(err, SessionExpiredError)
+                    and self.session_manager.check_session_valid()
+                ):
+                    raise err from e
+                qualities = [q for q, _, _ in AUDIO_QUALITIES]
+                i = qualities.index(self.audio_quality)
+                if i == 0:
+                    raise TrackUnavailableError("Stream refused (401).") from e
+                logger.warning(f"Quality refused; falling back to {qualities[i - 1]}")
+                self.set_audio_quality(qualities[i - 1])
         if not url:
             raise TrackUnavailableError()
         return url

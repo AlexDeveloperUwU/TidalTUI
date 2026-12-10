@@ -37,7 +37,6 @@ class TidalPlayer:
         self.on_track_end = on_track_end
         self.on_error = on_error
         self._track_gen = 0
-        self._pause_on_start = False
 
         self._state_lock = threading.Lock()
         self._vlc_instance: Any = vlc.Instance(vlc_flags)
@@ -65,29 +64,20 @@ class TidalPlayer:
         name: str,
         duration: int,
         gen: int = 0,
-        start_at: float = 0.0,
-        paused: bool = False,
     ) -> None:
-        """Play a stream; `gen` is echoed to `on_track_end` so stale ends can be ignored.
-
-        `start_at` is the initial position in seconds. With `paused`, playback is
-        paused as soon as VLC reports it is playing, so a brief audio blip is possible.
-        """
+        """Play a stream; `gen` is echoed to `on_track_end` so stale ends can be ignored."""
         self.stop()
         self._track_gen = gen
         self.current_track_name = name
         self.duration = duration
-        self._pause_on_start = paused
         with self._state_lock:
-            self.current_time = start_at
+            self.current_time = 0.0
             self.state = PlayerState.BUFFERING
 
         self._stop_event.clear()
 
         logger.info(f"Delegating stream playback to VLC: {name}")
         media = self._vlc_instance.media_new(url)
-        if start_at > 0:
-            media.add_option(f":start-time={start_at:.3f}")
         self._player.set_media(media)
         self._player.play()
 
@@ -101,11 +91,6 @@ class TidalPlayer:
         try:
             while not self._stop_event.is_set():
                 vlc_state = self._player.get_state()  # VLC call outside lock
-
-                if vlc_state == _vlc.State.Playing and self._pause_on_start:
-                    self._pause_on_start = False
-                    self._player.set_pause(1)
-                    vlc_state = _vlc.State.Paused
 
                 with self._state_lock:
                     if vlc_state == _vlc.State.Playing:
@@ -153,18 +138,6 @@ class TidalPlayer:
             self._player.pause()
         else:
             self._player.play()
-
-    def seek(self, delta_s: float) -> None:
-        """Move the playhead by `delta_s` seconds, clamped to the track bounds."""
-        if not self.current_track_name:
-            return
-        with self._state_lock:
-            target = self.current_time + delta_s
-        upper = max(0.0, self.duration - 1)
-        target = max(0.0, min(upper, target))
-        self._player.set_time(int(target * 1000))
-        with self._state_lock:
-            self.current_time = target
 
     def get_volume(self) -> int:
         """Return current VLC volume (0–100)."""

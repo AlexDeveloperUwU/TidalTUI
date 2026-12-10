@@ -1,5 +1,4 @@
 import logging
-from pathlib import Path
 from typing import override
 
 from textual import events
@@ -8,7 +7,6 @@ from textual.containers import Horizontal
 from textual.css.query import NoMatches
 from textual.markup import escape
 from textual.widgets import Label
-from textual_image.widget import Image
 
 from audio_api.player import PlayerState, TidalPlayer
 from terminal_ui.utils import format_duration, trunc
@@ -25,7 +23,6 @@ class PlayerFooter(Horizontal):
 
     @override
     def compose(self) -> ComposeResult:
-        yield Image(id="cover-art")
         yield Label("Choose a track to play", id="player-info")
         with Horizontal(id="footer-right"):
             yield Label("", id="quality-text", markup=False)
@@ -36,18 +33,7 @@ class PlayerFooter(Horizontal):
             yield Label("", id="status-text")
 
     def on_mount(self) -> None:
-        self.query_one("#cover-art", Image).display = False
         self.set_interval(0.5, self.update_player_info)
-
-    def set_cover(self, path: Path | None) -> None:
-        """Show the cover at `path`, or hide the art slot when there is none."""
-        cover = self.query_one("#cover-art", Image)
-        try:
-            cover.image = path
-        except Exception as e:  # unreadable image file; not worth failing playback
-            logger.warning(f"Could not display cover art: {e}")
-            path = None
-        cover.display = path is not None
 
     def set_quality(self, label: str) -> None:
         self.query_one("#quality-text", Label).update(f"[{label}]")
