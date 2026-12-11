@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  check:
+    uses: AlexDeveloperUwU/alexdeveloperuwu/.github/workflows/release-check.yml@main
+    with:
+      language: python
+      name: TidalTUI
+
+  build:
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows
+            sep: ";"
+          - os: ubuntu-latest
+            target: linux
+            sep: ":"
+          - os: macos-latest
+            target: macos
+            sep: ":"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+
+      - run: uv sync --group dev
+
+      - run: uv run ruff check .
+
+      - name: Build executable
+        run: >
+          uv run --with pyinstaller pyinstaller --onefile
+          --name tidaltui-${{ matrix.target }}
+          --add-data "ui_css${{ matrix.sep }}ui_css"
+          main.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/tidaltui-${{ matrix.target }}*
+          if-no-files-found: error
+
+  publish:
+    needs: [check, build]
+    permissions:
+      contents: write
+    uses: AlexDeveloperUwU/alexdeveloperuwu/.github/workflows/release-publish.yml@main
+    with:
+      tag: ${{ needs.check.outputs.tag }}
+      name: ${{ needs.check.outputs.name }}
